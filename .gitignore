@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+IndoF1.exe
+*.exe
+*.msi
+*.pdb
+
+# Tauri / Rust build artifacts
+src-tauri/target/
+
+# Logs & local env
+*.log
+npm-debug.log*
+.env
+.env.local
+.env.*.local
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
