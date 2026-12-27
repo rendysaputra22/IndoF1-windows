@@ -676,12 +676,21 @@ pub fn apply_update_and_restart(app: AppHandle, downloaded_path: String) -> Resu
 
     // Case 2: NSIS / Setup EXE installer (e.g. INDOF1-Setup-1.0.1.exe)
     if name_lower.contains("setup") || name_lower.contains("installer") {
-        match std::process::Command::new(&new_file).spawn() {
+        match std::process::Command::new(&canonical_new).spawn() {
             Ok(_) => {}
             Err(e) if e.raw_os_error() == Some(740) => {
-                // ERROR_ELEVATION_REQUIRED: delegate via cmd start (ShellExecute) to trigger UAC
-                std::process::Command::new("cmd.exe")
-                    .args(["/C", "start", "", &new_file.to_string_lossy()])
+                // ERROR_ELEVATION_REQUIRED: trigger UAC via PowerShell Start-Process using an env var
+                // so special path characters (&, |, ^, spaces) can never cause shell injection.
+                std::process::Command::new("powershell.exe")
+                    .args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        "Start-Process -FilePath $env:INDOF1_INSTALLER",
+                    ])
+                    .env("INDOF1_INSTALLER", &canonical_new)
                     .creation_flags(CREATE_NO_WINDOW)
                     .spawn()
                     .map_err(|e2| format!("Gagal menjalankan installer (UAC): {e2}"))?;
@@ -692,49 +701,38 @@ pub fn apply_update_and_restart(app: AppHandle, downloaded_path: String) -> Resu
         return Ok(());
     }
 
-    // Case 3: Portable standalone EXE self-swap & automatic relaunch
+    // Case 3: Portable standalone EXE self-swap & automatic relaunch via PowerShell + env vars
+    // (immune to cmd.exe metacharacter injection in paths containing &, |, ^, %, parentheses, etc.)
     let current_exe = std::env::current_exe().map_err(|e| format!("Gagal membaca lokasi EXE: {e}"))?;
     let pid = std::process::id();
-    let script_path = updates_dir().join("apply_update.cmd");
 
-    let new_str = new_file.to_string_lossy().replace('%', "%%");
-    let cur_str = current_exe.to_string_lossy().replace('%', "%%");
-    let script_str = script_path.to_string_lossy().replace('%', "%%");
+    let ps_script = "\
+        $pidToWait = [int]$env:INDOF1_PID; \
+        for ($i = 0; $i -lt 30; $i++) { \
+            if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break } \
+            Start-Sleep -Seconds 1; \
+        }; \
+        for ($j = 0; $j -lt 12; $j++) { \
+            try { \
+                Copy-Item -LiteralPath $env:INDOF1_NEWEXE -Destination $env:INDOF1_TARGET -Force -ErrorAction Stop; \
+                Remove-Item -LiteralPath $env:INDOF1_NEWEXE -Force -ErrorAction SilentlyContinue; \
+                break; \
+            } catch { Start-Sleep -Seconds 1 } \
+        }; \
+        Start-Process -FilePath $env:INDOF1_TARGET";
 
-    let script = format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"TARGET={cur_str}\"\r\n\
-         set \"NEWEXE={new_str}\"\r\n\
-         set /a TRIES=0\r\n\
-         :waitloop\r\n\
-         tasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\n\
-         if not errorlevel 1 (\r\n\
-           set /a TRIES+=1\r\n\
-           if %TRIES% GEQ 30 goto do_copy\r\n\
-           timeout /t 1 /nobreak >NUL\r\n\
-           goto waitloop\r\n\
-         )\r\n\
-         :do_copy\r\n\
-         set /a CTRIES=0\r\n\
-         :copyloop\r\n\
-         copy /Y \"%NEWEXE%\" \"%TARGET%\" >NUL 2>&1\r\n\
-         if errorlevel 1 (\r\n\
-           set /a CTRIES+=1\r\n\
-           if %CTRIES% GEQ 12 goto relaunch\r\n\
-           timeout /t 1 /nobreak >NUL\r\n\
-           goto copyloop\r\n\
-         )\r\n\
-         del /F /Q \"%NEWEXE%\" >NUL 2>&1\r\n\
-         :relaunch\r\n\
-         start \"\" \"%TARGET%\"\r\n\
-         del /F /Q \"{script_str}\" >NUL 2>&1\r\n"
-    );
-
-    fs::write(&script_path, script).map_err(|e| format!("Gagal menyiapkan script updater: {e}"))?;
-
-    std::process::Command::new("cmd.exe")
-        .args(["/C", &script_path.to_string_lossy()])
+    std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            ps_script,
+        ])
+        .env("INDOF1_PID", pid.to_string())
+        .env("INDOF1_TARGET", &current_exe)
+        .env("INDOF1_NEWEXE", &canonical_new)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("Gagal menjalankan proses updater: {e}"))?;

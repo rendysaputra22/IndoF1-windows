@@ -3,6 +3,7 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export interface AppBootstrapConfig {
   proxy_base_url: string;
+  proxy_token?: string;
   base_url: string;
   viewer_id: string;
   cached_user_json: string;
@@ -49,6 +50,7 @@ export interface OAuthDeepLinkPayload {
 
 let cachedConfig: AppBootstrapConfig = {
   proxy_base_url: "",
+  proxy_token: "",
   base_url: "https://indof1.my.id",
   viewer_id: "win_default",
   cached_user_json: "",
@@ -83,7 +85,10 @@ export function proxyMediaUrl(rawUrl?: string | null): string {
   const full = resolveUrl(rawUrl);
   if (!full) return "";
   if (!cachedConfig.proxy_base_url) return full;
-  return `${cachedConfig.proxy_base_url}/media?url=${encodeURIComponent(full)}`;
+  const tok = cachedConfig.proxy_token
+    ? `&token=${encodeURIComponent(cachedConfig.proxy_token)}`
+    : "";
+  return `${cachedConfig.proxy_base_url}/media?url=${encodeURIComponent(full)}${tok}`;
 }
 
 export async function apiCall<T = any>(

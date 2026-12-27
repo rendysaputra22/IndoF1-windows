@@ -43,6 +43,20 @@ pub fn generate_ipc_token() -> String {
     )
 }
 
+/// Constant-time string equality check to prevent timing attacks on local IPC/proxy tokens.
+pub fn ct_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 pub fn save_ipc_endpoint(port: u16, token: &str) {
     let info = IpcEndpointInfo {
         port,
@@ -167,7 +181,7 @@ pub fn register_indof1_protocol() {
         return;
     };
     let exe_str = exe_path.to_string_lossy().to_string();
-    if exe_str.is_empty() {
+    if exe_str.is_empty() || exe_str.contains('"') || exe_str.chars().any(|c| c.is_control()) {
         return;
     }
 

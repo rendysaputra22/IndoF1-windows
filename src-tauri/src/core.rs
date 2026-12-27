@@ -24,8 +24,6 @@ pub enum CoreError {
     Network { msg: String },
     #[error("{msg}")]
     Api { status: u16, msg: String },
-    #[error("Format data server tidak valid: {msg}")]
-    Parse { msg: String },
     #[error("{msg}")]
     InvalidInput { msg: String },
 }
@@ -117,8 +115,20 @@ impl SharedCookieJar {
     }
 }
 
+pub fn is_official_indof1_url(url: &Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    host == "indof1.my.id" || host == "www.indof1.my.id"
+}
+
 impl CookieStore for SharedCookieJar {
-    fn set_cookies(&self, cookie_headers: &mut dyn Iterator<Item = &HeaderValue>, _url: &Url) {
+    fn set_cookies(&self, cookie_headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
+        // Security: only accept session/CSRF cookies from official HTTPS indof1.my.id
+        if !is_official_indof1_url(url) {
+            return;
+        }
         let Ok(mut map) = self.cookies.write() else {
             return;
         };
@@ -140,7 +150,11 @@ impl CookieStore for SharedCookieJar {
         }
     }
 
-    fn cookies(&self, _url: &Url) -> Option<HeaderValue> {
+    fn cookies(&self, url: &Url) -> Option<HeaderValue> {
+        // Security: never leak session/CSRF cookies to third-party hosts or plaintext HTTP
+        if !is_official_indof1_url(url) {
+            return None;
+        }
         let s = self.header_string();
         if s.is_empty() {
             None
@@ -176,6 +190,15 @@ impl IndoF1Core {
         let client = Client::builder()
             .cookie_provider(jar.clone())
             .default_headers(default_headers)
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    attempt.error("Terlalu banyak pengalihan (redirect).")
+                } else if is_official_indof1_url(attempt.url()) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
             .connect_timeout(Duration::from_secs(12))
             .timeout(Duration::from_secs(28))
             .pool_max_idle_per_host(8)

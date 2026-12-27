@@ -25,11 +25,13 @@ struct AppState {
     updater: Arc<UpdaterState>,
     pending_deep_link: Arc<Mutex<Option<OAuthDeepLinkPayload>>>,
     proxy_port: u16,
+    proxy_token: String,
 }
 
 #[derive(Serialize)]
 struct AppBootstrapConfig {
     proxy_base_url: String,
+    proxy_token: String,
     base_url: String,
     viewer_id: String,
     cached_user_json: String,
@@ -42,6 +44,7 @@ struct AppBootstrapConfig {
 fn get_app_config(state: State<'_, AppState>) -> AppBootstrapConfig {
     AppBootstrapConfig {
         proxy_base_url: format!("http://127.0.0.1:{}", state.proxy_port),
+        proxy_token: state.proxy_token.clone(),
         base_url: state.core.base_url().to_string(),
         viewer_id: state.session.viewer_id(),
         cached_user_json: state.session.load_cached_user_json(),
@@ -241,9 +244,16 @@ fn dispatch_api(
         }
         "upload_avatar" => {
             let b64 = str_p(params, "base64");
+            // Cap avatar upload size to ~8 MB decoded (~11 MB base64) to prevent memory exhaustion
+            if b64.len() > 11 * 1024 * 1024 {
+                return Err("Ukuran gambar avatar terlalu besar (maks. 8 MB).".to_string());
+            }
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(b64)
                 .map_err(|e| format!("Gagal membaca data gambar: {e}"))?;
+            if bytes.len() > 8 * 1024 * 1024 {
+                return Err("Ukuran gambar avatar terlalu besar (maks. 8 MB).".to_string());
+            }
             let val = parse_raw(
                 core.upload_avatar(
                     bytes,
@@ -450,9 +460,17 @@ fn consume_pending_deep_link(state: State<'_, AppState>) -> Option<OAuthDeepLink
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
+    {
+        return Err("Tautan tidak valid.".to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Format tautan tidak valid.".to_string())?;
+    if !media_proxy::is_safe_public_proxy_url(&parsed) {
         return Err("Tautan tidak diizinkan.".to_string());
     }
+    let safe_url = parsed.as_str();
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -460,12 +478,12 @@ fn open_external_url(url: String) -> Result<(), String> {
         // Use rundll32 FileProtocolHandler (ShellExecute) instead of `cmd /C start`
         // so query strings containing `&` (e.g. `?app=1&code_challenge=...`) are never split.
         let launched = std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", trimmed])
+            .args(["url.dll,FileProtocolHandler", safe_url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
         if launched.is_err() {
             std::process::Command::new("explorer.exe")
-                .arg(trimmed)
+                .arg(safe_url)
                 .spawn()
                 .map_err(|e| e.to_string())?;
         }
@@ -550,7 +568,9 @@ fn main() {
             let app_handle = app.handle().clone();
             let pending_for_ipc = pending_deep_link.clone();
             let ipc_token = deep_link::generate_ipc_token();
+            let proxy_token = deep_link::generate_ipc_token();
             let token_for_save = ipc_token.clone();
+            let proxy_token_for_state = proxy_token.clone();
 
             let on_deep_link: media_proxy::DeepLinkCallback = Arc::new(move |raw_url: String| {
                 // Bring the existing IndoF1 window to the foreground immediately
@@ -569,7 +589,7 @@ fn main() {
             });
 
             let port = tauri::async_runtime::block_on(async move {
-                media_proxy::start_media_proxy(core_clone, ipc_token, on_deep_link)
+                media_proxy::start_media_proxy(core_clone, proxy_token, ipc_token, on_deep_link)
                     .await
                     .unwrap_or(0)
             });
@@ -585,6 +605,7 @@ fn main() {
                 updater,
                 pending_deep_link,
                 proxy_port: port,
+                proxy_token: proxy_token_for_state,
             });
             Ok(())
         })

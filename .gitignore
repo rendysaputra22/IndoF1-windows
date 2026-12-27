@@ -1,10 +1,8 @@
 # Dependencies
 node_modules/
 
-# Build outputs
+# Build outputs (keep root IndoF1.exe tracked per release request)
 dist/
-IndoF1.exe
-*.exe
 *.msi
 *.pdb
 
