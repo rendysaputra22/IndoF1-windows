@@ -360,7 +360,7 @@ fn is_allowed_indof1_https(url_str: &str) -> bool {
         return false;
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    host == "indof1.my.id" || host == "www.indof1.my.id"
+    host == "app.nontonf1.my.id"
 }
 
 fn sha256_file(path: &PathBuf) -> Result<String, String> {
@@ -399,7 +399,7 @@ pub async fn download_and_verify_update(
     cancel_flag.store(false, Ordering::SeqCst);
 
     if !is_allowed_indof1_https(&info.download_url) {
-        return Err("Sumber unduhan update tidak diizinkan (bukan domain resmi indof1.my.id).".to_string());
+        return Err("Sumber unduhan update tidak diizinkan (bukan domain resmi app.nontonf1.my.id).".to_string());
     }
 
     let expected_sha = info.sha256.trim().to_ascii_lowercase();
@@ -773,7 +773,7 @@ mod tests {
           }
         }"#;
 
-        let info = parse_update_info_json("https://indof1.my.id", "windows", sample).unwrap();
+        let info = parse_update_info_json("https://app.nontonf1.my.id", "windows", sample).unwrap();
         assert!(info.ok);
         assert!(info.available);
         assert!(info.has_update);
@@ -785,32 +785,32 @@ mod tests {
         assert_eq!(info.file_size_bytes, 15482910);
         assert_eq!(
             info.download_url,
-            "https://indof1.my.id/api/desktop/download?platform=windows&v=2"
+            "https://app.nontonf1.my.id/api/desktop/download?platform=windows&v=2"
         );
     }
 
     #[test]
     fn rejects_non_indof1_or_unsafe_download_urls() {
         assert!(is_allowed_indof1_https(
-            "https://indof1.my.id/api/desktop/download?platform=windows&v=2"
+            "https://app.nontonf1.my.id/api/desktop/download?platform=windows&v=2"
         ));
         assert!(!is_allowed_indof1_https(
-            "http://indof1.my.id/api/desktop/download?platform=windows&v=2"
+            "http://app.nontonf1.my.id/api/desktop/download?platform=windows&v=2"
         ));
         assert!(!is_allowed_indof1_https(
             "https://evil.com/INDOF1-Setup-1.0.1.exe"
         ));
         assert!(!is_allowed_indof1_https(
-            "https://indof1.my.id.evil.com/api/desktop/download"
+            "https://app.nontonf1.my.id.evil.com/api/desktop/download"
         ));
         assert!(!is_allowed_indof1_https(
-            "https://user@indof1.my.id/api/desktop/download"
+            "https://user@app.nontonf1.my.id/api/desktop/download"
         ));
         assert!(!is_allowed_indof1_https(
-            "https://indof1.my.id:8443/api/desktop/download"
+            "https://app.nontonf1.my.id:8443/api/desktop/download"
         ));
         assert!(!is_allowed_indof1_https(
-            "https://indof1.my.id/api/desktop/../../etc/passwd"
+            "https://app.nontonf1.my.id/api/desktop/../../etc/passwd"
         ));
     }
 
@@ -829,7 +829,7 @@ mod tests {
           "file_size_bytes": 15482910,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         }"#;
-        let info = parse_update_info_json("https://indof1.my.id", "windows", forced).unwrap();
+        let info = parse_update_info_json("https://app.nontonf1.my.id", "windows", forced).unwrap();
         assert!(info.has_update);
         assert!(info.mandatory);
 
@@ -846,7 +846,7 @@ mod tests {
           "file_size_bytes": 15482910,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         }"#;
-        let info2 = parse_update_info_json("https://indof1.my.id", "windows", min_supported).unwrap();
+        let info2 = parse_update_info_json("https://app.nontonf1.my.id", "windows", min_supported).unwrap();
         assert!(info2.has_update);
         assert!(info2.mandatory);
     }

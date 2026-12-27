@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-pub const DEFAULT_BASE_URL: &str = "https://indof1.my.id";
+pub const DEFAULT_BASE_URL: &str = "https://app.nontonf1.my.id";
 pub const APP_CLIENT_HEADER: &str = "android-native/1.0";
 pub const APP_USER_AGENT: &str = "INDOF1-Android/1.0 (RustCore; Mobile)";
 
@@ -120,12 +120,12 @@ pub fn is_official_indof1_url(url: &Url) -> bool {
         return false;
     }
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-    host == "indof1.my.id" || host == "www.indof1.my.id"
+    host == "app.nontonf1.my.id"
 }
 
 impl CookieStore for SharedCookieJar {
     fn set_cookies(&self, cookie_headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
-        // Security: only accept session/CSRF cookies from official HTTPS indof1.my.id
+        // Security: only accept session/CSRF cookies from official HTTPS app.nontonf1.my.id
         if !is_official_indof1_url(url) {
             return;
         }

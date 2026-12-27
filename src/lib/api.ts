@@ -51,7 +51,7 @@ export interface OAuthDeepLinkPayload {
 let cachedConfig: AppBootstrapConfig = {
   proxy_base_url: "",
   proxy_token: "",
-  base_url: "https://indof1.my.id",
+  base_url: "https://app.nontonf1.my.id",
   viewer_id: "win_default",
   cached_user_json: "",
   last_identifier: "",

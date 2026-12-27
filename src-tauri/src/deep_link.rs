@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn ignores_non_indof1_urls() {
-        assert!(parse_indof1_oauth_url("https://indof1.my.id/auth?code=123").is_none());
+        assert!(parse_indof1_oauth_url("https://app.nontonf1.my.id/auth?code=123").is_none());
         assert!(parse_indof1_oauth_url("indof1://auth/complete").is_none());
     }
 }

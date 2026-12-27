@@ -119,7 +119,7 @@ async fn handle_media(
         return error_response(&req_headers, StatusCode::FORBIDDEN, "Restricted target");
     }
 
-    // Prevent using media proxy to read sensitive authenticated API endpoints on indof1.my.id
+    // Prevent using media proxy to read sensitive authenticated API endpoints on app.nontonf1.my.id
     let is_official_indof1 = is_official_indof1_url(&parsed_url);
     if is_official_indof1 && is_restricted_indof1_api_path(parsed_url.path()) {
         return error_response(&req_headers, StatusCode::FORBIDDEN, "Restricted endpoint");
@@ -423,7 +423,7 @@ mod tests {
         assert!(!is_safe_public_proxy_url(&Url::parse("http://[::1]:3000/").unwrap()));
         assert!(!is_safe_public_proxy_url(&Url::parse("http://[::ffff:127.0.0.1]/").unwrap()));
         assert!(!is_safe_public_proxy_url(&Url::parse("file:///C:/Windows/win.ini").unwrap()));
-        assert!(is_safe_public_proxy_url(&Url::parse("https://indof1.my.id/api/f1tv/live.m3u8").unwrap()));
+        assert!(is_safe_public_proxy_url(&Url::parse("https://app.nontonf1.my.id/api/f1tv/live.m3u8").unwrap()));
         assert!(is_safe_public_proxy_url(&Url::parse("https://media.formula1.com/image.png").unwrap()));
     }
 
