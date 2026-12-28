@@ -1,4 +1,4 @@
-name: Build INDOF1 Windows Installer
+name: Build & Auto-Publish INDOF1 Windows Installer
 
 on:
   push:
@@ -17,6 +17,18 @@ jobs:
           rm -rf ./* ./.[!.]* 2>/dev/null || true
           git clone --depth=1 --branch "${{ github.ref_name }}" "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
           git log -n 1 --oneline
+
+      - name: Read Windows version metadata
+        id: meta
+        shell: bash
+        run: |
+          VER_NAME=$(python -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
+          VER_CODE=$(grep -E 'pub const CURRENT_VERSION_CODE' src-tauri/src/updater.rs | sed -E 's/.*= *([0-9]+).*/\1/')
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          echo "version_name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "commit_msg=${COMMIT_MSG}" >> "$GITHUB_OUTPUT"
+          echo "Detected Windows v${VER_NAME} (code ${VER_CODE})"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -39,8 +51,29 @@ jobs:
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: INDOF1-Windows-Setup
+          name: INDOF1-Windows-Setup-v${{ steps.meta.outputs.version_name }}
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/IndoF1.exe
           retention-days: 30
+
+      - name: Auto-Publish Windows Installer to INDOF1 Server
+        if: ${{ secrets.INDOF1_RELEASE_KEY != '' }}
+        shell: bash
+        env:
+          INDOF1_RELEASE_KEY: ${{ secrets.INDOF1_RELEASE_KEY }}
+          VER_NAME: ${{ steps.meta.outputs.version_name }}
+          VER_CODE: ${{ steps.meta.outputs.version_code }}
+          COMMIT_MSG: ${{ steps.meta.outputs.commit_msg }}
+        run: |
+          EXE_FILE=$(ls -1 src-tauri/target/release/bundle/nsis/*.exe | head -n1)
+          SHA256=$(sha256sum "$EXE_FILE" | awk '{print $1}')
+          curl -fsS -X POST "https://app.nontonf1.my.id/api/internal/releases/upload" \
+            -H "X-Release-Key: ${INDOF1_RELEASE_KEY}" \
+            -F "platform=windows" \
+            -F "version_code=${VER_CODE}" \
+            -F "version_name=${VER_NAME}" \
+            -F "sha256=${SHA256}" \
+            -F "release_notes=INDOF1 Desktop Windows v${VER_NAME}: ${COMMIT_MSG}" \
+            -F "file=@${EXE_FILE}"
+          echo ""
