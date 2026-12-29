@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   BarChart3,
   Calendar,
+  Code2,
   Crown,
   Download,
   Film,
+  Flag,
   HeartHandshake,
   Home,
   LogIn,
@@ -24,6 +26,7 @@ import {
   checkWindowsUpdate,
   consumePendingDeepLink,
   downloadWindowsUpdate,
+  listenAdminAnnouncement,
   listenOAuthDeepLink,
   listenUpdateProgress,
   loadAppConfig,
@@ -35,6 +38,7 @@ import {
 } from "./lib/api";
 import {
   APP_TABS,
+  ActiveMotoGpReplayTarget,
   ActiveReplayTarget,
   AdminActivityItem,
   AdminStatsResponse,
@@ -47,6 +51,16 @@ import {
   FriendsSummaryResponse,
   LeaderboardResponse,
   LiveStreamChoice,
+  MotoGpAutoResponse,
+  MotoGpCalendarResponse,
+  MotoGpLiveTimingResponse,
+  MotoGpReplayDetail,
+  MotoGpReplayRoundItem,
+  MotoGpReplaysResponse,
+  MotoGpResultsResponse,
+  MotoGpStandingsResponse,
+  MotoGpStatusInfo,
+  MotoGpStreamChoice,
   NewsArticleDetail,
   NewsItem,
   PublicUser,
@@ -73,6 +87,8 @@ import { ScheduleScreen } from "./screens/ScheduleScreen";
 import { AuthSheetContent } from "./screens/AuthSheet";
 import { ProfileSocialSheetContent } from "./screens/ProfileSocialScreen";
 import { DonateScreen } from "./screens/DonateScreen";
+import { DeveloperInfoScreen } from "./screens/DeveloperInfoScreen";
+import { MotoGpScreen } from "./screens/MotoGpScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { PremiumScreen } from "./screens/PremiumScreen";
 import { OfflineScreen } from "./screens/OfflineScreen";
@@ -92,12 +108,14 @@ export const App: React.FC = () => {
   const [showAuthSheet, setShowAuthSheet] = useState(false);
   const [showProfileSheet, setShowProfileSheet] = useState(false);
   const [showDonateScreen, setShowDonateScreen] = useState(false);
+  const [showDeveloperScreen, setShowDeveloperScreen] = useState(false);
+  const [showMotoGpScreen, setShowMotoGpScreen] = useState(false);
   const [showAdminScreen, setShowAdminScreen] = useState(false);
   const [showPremiumScreen, setShowPremiumScreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Desktop Auto-Update state (/api/desktop/version?platform=windows)
-  const [appVersionName, setAppVersionName] = useState("1.0.0");
+  const [appVersionName, setAppVersionName] = useState("1.1.0");
   const [updateState, setUpdateState] = useState<AppUpdateUiState>({ kind: "idle" });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const dismissedUpdateCodeRef = useRef<number>(0);
@@ -176,6 +194,41 @@ export const App: React.FC = () => {
   const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
   const [adminActivity, setAdminActivity] = useState<AdminActivityItem[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
+
+  // MotoGP state (Auto-Replay Simulcast + Live TV + Replays + Chat + PulseLive Telemetry)
+  const [motogpStatus, setMotogpStatus] = useState<MotoGpStatusInfo | null>(null);
+  const [motogpAuto, setMotogpAuto] = useState<MotoGpAutoResponse | null>(null);
+  const [motogpAutoLoading, setMotogpAutoLoading] = useState(false);
+  const motogpClockOffsetRef = useRef(0);
+  const [motogpStreamChoice, setMotogpStreamChoice] = useState<MotoGpStreamChoice>("REPLAY");
+  const userPickedMotogpModeRef = useRef(false);
+  const [motogpLiveTiming, setMotogpLiveTiming] = useState<MotoGpLiveTimingResponse | null>(null);
+  const [motogpLiveTimingLoading, setMotogpLiveTimingLoading] = useState(false);
+  const [motogpLiveTimingError, setMotogpLiveTimingError] = useState<string | null>(null);
+  const [motogpCalendar, setMotogpCalendar] = useState<MotoGpCalendarResponse | null>(null);
+  const [motogpCalendarLoading, setMotogpCalendarLoading] = useState(false);
+  const [motogpCalendarError, setMotogpCalendarError] = useState<string | null>(null);
+  const [motogpStandings, setMotogpStandings] = useState<MotoGpStandingsResponse | null>(null);
+  const [motogpStandingsCategory, setMotogpStandingsCategory] = useState("MotoGP");
+  const [motogpStandingsLoading, setMotogpStandingsLoading] = useState(false);
+  const [motogpStandingsError, setMotogpStandingsError] = useState<string | null>(null);
+  const [motogpResults, setMotogpResults] = useState<MotoGpResultsResponse | null>(null);
+  const [motogpResultsLoading, setMotogpResultsLoading] = useState(false);
+  const [motogpResultsError, setMotogpResultsError] = useState<string | null>(null);
+  const [motogpChatMessages, setMotogpChatMessages] = useState<ChatMessage[]>([]);
+  const [motogpChatSending, setMotogpChatSending] = useState(false);
+  const motogpChatLastIdRef = useRef(0);
+  const [motogpReplayYears, setMotogpReplayYears] = useState<number[]>([2026, 2025, 2024, 2023]);
+  const [selectedMotogpReplayYear, setSelectedMotogpReplayYear] = useState(2026);
+  const [motogpReplays, setMotogpReplays] = useState<MotoGpReplayRoundItem[]>([]);
+  const [motogpReplaysLoading, setMotogpReplaysLoading] = useState(false);
+  const [motogpReplaysError, setMotogpReplaysError] = useState<string | null>(null);
+  const [activeMotogpReplayTarget, setActiveMotogpReplayTarget] = useState<ActiveMotoGpReplayTarget | null>(null);
+  const [activeMotogpReplayDetail, setActiveMotogpReplayDetail] = useState<MotoGpReplayDetail | null>(null);
+  const [activeMotogpReplayLoading, setActiveMotogpReplayLoading] = useState(false);
+  const [activeMotogpReplayError, setActiveMotogpReplayError] = useState<string | null>(null);
+  const motogpAutoRef = useRef(motogpAuto);
+  motogpAutoRef.current = motogpAuto;
 
   // Refs for stable polling closures
   const autoDataRef = useRef(autoData);
@@ -625,6 +678,22 @@ export const App: React.FC = () => {
         }
         return cur;
       });
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  // Sync live admin announcements emitted by the background Windows notification watcher
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    listenAdminAnnouncement((ann) => {
+      setAnnouncement(ann as unknown as Announcement);
+      setAnnouncementDismissed(false);
     })
       .then((fn) => {
         unlisten = fn;
@@ -1230,9 +1299,239 @@ export const App: React.FC = () => {
     }
   };
 
+  const currentMotoGpSimulcastPositionSec = useCallback((): number | null => {
+    const sim = motogpAutoRef.current?.simulcast;
+    if (!sim) return null;
+    const dur = sim.duration_seconds && sim.duration_seconds > 0 ? sim.duration_seconds : null;
+    if (sim.started_at && sim.started_at > 0) {
+      const serverNowEst = Date.now() / 1000 + motogpClockOffsetRef.current;
+      const elapsed = Math.max(0, serverNowEst - sim.started_at);
+      return dur != null ? elapsed % dur : elapsed;
+    }
+    return sim.position_seconds != null && sim.position_seconds >= 0 ? sim.position_seconds : null;
+  }, []);
+
+  const loadMotoGpAuto = useCallback(async (force = false) => {
+    setMotogpAutoLoading(true);
+    const reqStart = Date.now();
+    try {
+      const res = await apiCall<MotoGpAutoResponse>("get_motogp_auto", { force });
+      const reqEnd = Date.now();
+      const rttHalf = Math.min(4000, Math.max(0, reqEnd - reqStart)) / 2000;
+      const sNow = res.simulcast?.server_now || res.server_now || 0;
+      if (sNow > 0) {
+        motogpClockOffsetRef.current = sNow + rttHalf - reqEnd / 1000;
+      }
+      setMotogpAuto(res);
+      if (res.live_tv || res.motogp) {
+        setMotogpStatus(res.live_tv || res.motogp || null);
+      }
+      if (!userPickedMotogpModeRef.current) {
+        const liveTvOk = Boolean(res.live_tv?.available || res.live_tv?.online);
+        const hasRep = Boolean(res.replay?.proxy_url || res.replay?.stream);
+        if (res.is_race_day && liveTvOk) setMotogpStreamChoice("LIVE_TV");
+        else if (hasRep) setMotogpStreamChoice("REPLAY");
+        else if (liveTvOk) setMotogpStreamChoice("LIVE_TV");
+      }
+    } catch {
+      // keep existing state
+    } finally {
+      setMotogpAutoLoading(false);
+    }
+  }, []);
+
+  const loadMotoGpLiveTiming = useCallback(async (silent = false) => {
+    if (!silent) {
+      setMotogpLiveTimingLoading(true);
+      setMotogpLiveTimingError(null);
+    }
+    try {
+      const res = await apiCall<MotoGpLiveTimingResponse>("get_motogp_live_timing");
+      setMotogpLiveTiming(res);
+      setMotogpLiveTimingError(null);
+    } catch (err: any) {
+      if (!silent) setMotogpLiveTimingError(String(err || "Gagal memuat live timing MotoGP."));
+    } finally {
+      if (!silent) setMotogpLiveTimingLoading(false);
+    }
+  }, []);
+
+  const loadMotoGpCalendar = useCallback(async (season?: number) => {
+    setMotogpCalendarLoading(true);
+    setMotogpCalendarError(null);
+    try {
+      const res = await apiCall<MotoGpCalendarResponse>("get_motogp_calendar", { season: season || 0 });
+      setMotogpCalendar(res);
+    } catch (err: any) {
+      setMotogpCalendarError(String(err || "Gagal memuat kalender MotoGP."));
+    } finally {
+      setMotogpCalendarLoading(false);
+    }
+  }, []);
+
+  const loadMotoGpStandings = useCallback(async (category = "MotoGP", season?: number) => {
+    setMotogpStandingsCategory(category);
+    setMotogpStandingsLoading(true);
+    setMotogpStandingsError(null);
+    try {
+      const res = await apiCall<MotoGpStandingsResponse>("get_motogp_standings", {
+        category,
+        season: season || 0,
+      });
+      setMotogpStandings(res);
+    } catch (err: any) {
+      setMotogpStandingsError(String(err || "Gagal memuat klasemen MotoGP."));
+    } finally {
+      setMotogpStandingsLoading(false);
+    }
+  }, []);
+
+  const loadMotoGpResults = useCallback(async (season?: number, event = "", session = "") => {
+    setMotogpResultsLoading(true);
+    setMotogpResultsError(null);
+    try {
+      const res = await apiCall<MotoGpResultsResponse>("get_motogp_results", {
+        season: season || 0,
+        event,
+        session,
+      });
+      setMotogpResults(res);
+    } catch (err: any) {
+      setMotogpResultsError(String(err || "Gagal memuat hasil MotoGP."));
+    } finally {
+      setMotogpResultsLoading(false);
+    }
+  }, []);
+
+  const loadMotoGpReplays = useCallback(async (year: number, force = false) => {
+    setSelectedMotogpReplayYear(year);
+    setMotogpReplaysLoading(true);
+    setMotogpReplaysError(null);
+    try {
+      const res = await apiCall<MotoGpReplaysResponse>("get_motogp_replays", { year, force });
+      if (res.years?.length) setMotogpReplayYears(res.years);
+      setMotogpReplays(res.rounds || []);
+    } catch (err: any) {
+      setMotogpReplaysError(String(err || "Gagal memuat arsip replay MotoGP."));
+    } finally {
+      setMotogpReplaysLoading(false);
+    }
+  }, []);
+
+  const openMotoGpReplayWatch = useCallback(
+    async (year: number, round: number, session: string, player = 1, title = "") => {
+      setActiveMotogpReplayTarget({ year, round, session, player, title });
+      setActiveMotogpReplayLoading(true);
+      setActiveMotogpReplayError(null);
+      try {
+        const res = await apiCall<MotoGpReplayDetail>("get_motogp_replay", {
+          year,
+          round,
+          session,
+          player,
+        });
+        setActiveMotogpReplayDetail(res);
+      } catch (err: any) {
+        setActiveMotogpReplayError(String(err || "Gagal memuat video replay MotoGP."));
+      } finally {
+        setActiveMotogpReplayLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleSendMotoGpChat = useCallback(
+    async (message: string) => {
+      if (!userRef.current) {
+        showToast("Masuk terlebih dahulu untuk mengirim pesan.");
+        setShowAuthSheet(true);
+        return;
+      }
+      const clean = message.trim();
+      if (!clean) return;
+      setMotogpChatSending(true);
+      try {
+        const res = await apiCall<{ item?: ChatMessage }>("send_chat", {
+          channel: "motogp",
+          message: clean,
+          mode: "live",
+        });
+        if (res.item) {
+          setMotogpChatMessages((cur) =>
+            cur.some((m) => m.id === res.item!.id) ? cur : [...cur, res.item!].slice(-120)
+          );
+          motogpChatLastIdRef.current = Math.max(motogpChatLastIdRef.current, res.item.id);
+        }
+      } catch (err: any) {
+        showToast(String(err || "Gagal mengirim pesan."));
+      } finally {
+        setMotogpChatSending(false);
+      }
+    },
+    [showToast]
+  );
+
+  const openMotoGpScreen = useCallback(() => {
+    setShowMotoGpScreen(true);
+    setShowDonateScreen(false);
+    setShowDeveloperScreen(false);
+    setShowAdminScreen(false);
+    setShowPremiumScreen(false);
+    loadMotoGpAuto(false);
+    loadMotoGpLiveTiming(false);
+    if (motogpReplays.length === 0) loadMotoGpReplays(selectedMotogpReplayYear);
+  }, [loadMotoGpAuto, loadMotoGpLiveTiming, loadMotoGpReplays, motogpReplays.length, selectedMotogpReplayYear]);
+
+  // Background polling while MotoGP screen is open (Live Timing 3s, Chat 3.5s, Viewer Heartbeat 20s)
+  useEffect(() => {
+    if (!showMotoGpScreen) return;
+    let alive = true;
+    const pollChat = async (initial: boolean) => {
+      try {
+        const res = await apiCall<{ messages?: ChatMessage[] }>("get_chat", {
+          channel: "motogp",
+          after_id: initial ? 0 : motogpChatLastIdRef.current,
+        });
+        if (!alive) return;
+        const msgs = res.messages || [];
+        if (initial) {
+          setMotogpChatMessages(msgs);
+          if (msgs.length) motogpChatLastIdRef.current = msgs[msgs.length - 1].id;
+        } else if (msgs.length) {
+          setMotogpChatMessages((cur) => {
+            const ids = new Set(cur.map((m) => m.id));
+            return [...cur, ...msgs.filter((m) => !ids.has(m.id))].slice(-120);
+          });
+          motogpChatLastIdRef.current = Math.max(
+            motogpChatLastIdRef.current,
+            msgs[msgs.length - 1].id
+          );
+        }
+      } catch {}
+    };
+    const sendHeartbeat = async () => {
+      try {
+        const res = await apiCall<{ viewers?: number }>("viewer_heartbeat", { mode: "live" });
+        if (alive && typeof res.viewers === "number") setViewerCount(res.viewers);
+      } catch {}
+    };
+    pollChat(true);
+    sendHeartbeat();
+    const tTiming = window.setInterval(() => loadMotoGpLiveTiming(true), 3000);
+    const tChat = window.setInterval(() => pollChat(false), 3500);
+    const tHb = window.setInterval(sendHeartbeat, 20000);
+    return () => {
+      alive = false;
+      window.clearInterval(tTiming);
+      window.clearInterval(tChat);
+      window.clearInterval(tHb);
+    };
+  }, [showMotoGpScreen, loadMotoGpLiveTiming]);
+
   const headerSignal = deriveBroadcastSignal(autoData);
   const isLiveHeader = headerSignal === "LIVE";
-  const overlayOpen = showDonateScreen || showAdminScreen || showPremiumScreen;
+  const overlayOpen =
+    showDonateScreen || showDeveloperScreen || showMotoGpScreen || showAdminScreen || showPremiumScreen;
 
   const splashStatusText = !isOnline
     ? "Tidak ada koneksi internet"
@@ -1244,6 +1543,68 @@ export const App: React.FC = () => {
 
   // Dedicated Fullscreen or Mini-Overlay video shell
   if (isFullscreen || isMiniOverlay) {
+    if (showMotoGpScreen) {
+      return (
+        <MotoGpScreen
+          user={user}
+          viewerCount={viewerCount}
+          motogpAuto={motogpAuto}
+          motogpAutoLoading={motogpAutoLoading}
+          motogpStatus={motogpStatus}
+          motogpStreamChoice={motogpStreamChoice}
+          motogpLiveTiming={motogpLiveTiming}
+          motogpLiveTimingLoading={motogpLiveTimingLoading}
+          motogpLiveTimingError={motogpLiveTimingError}
+          motogpCalendar={motogpCalendar}
+          motogpCalendarLoading={motogpCalendarLoading}
+          motogpCalendarError={motogpCalendarError}
+          motogpStandings={motogpStandings}
+          motogpStandingsCategory={motogpStandingsCategory}
+          motogpStandingsLoading={motogpStandingsLoading}
+          motogpStandingsError={motogpStandingsError}
+          motogpResults={motogpResults}
+          motogpResultsLoading={motogpResultsLoading}
+          motogpResultsError={motogpResultsError}
+          motogpChatMessages={motogpChatMessages}
+          motogpChatSending={motogpChatSending}
+          motogpReplayYears={motogpReplayYears}
+          selectedMotoGpReplayYear={selectedMotogpReplayYear}
+          motogpReplays={motogpReplays}
+          motogpReplaysLoading={motogpReplaysLoading}
+          motogpReplaysError={motogpReplaysError}
+          activeReplayTarget={activeMotogpReplayTarget}
+          activeReplayDetail={activeMotogpReplayDetail}
+          activeReplayLoading={activeMotogpReplayLoading}
+          activeReplayError={activeMotogpReplayError}
+          isFullscreen={isFullscreen}
+          isMiniOverlay={isMiniOverlay}
+          simulcastSyncTargetProvider={currentMotoGpSimulcastPositionSec}
+          onBack={() => setShowMotoGpScreen(false)}
+          onToggleFullscreen={toggleFullscreen}
+          onRequestMiniOverlay={requestMiniOverlay}
+          onExitMiniOverlay={exitMiniOverlay}
+          onRefreshAll={() => {
+            loadMotoGpAuto(true);
+            loadMotoGpLiveTiming(false);
+          }}
+          onSelectStreamChoice={(c) => {
+            setMotogpStreamChoice(c);
+            userPickedMotogpModeRef.current = true;
+          }}
+          onSendChat={handleSendMotoGpChat}
+          onRequireLogin={() => setShowAuthSheet(true)}
+          onSelectReplayYear={(yr) => loadMotoGpReplays(yr)}
+          onOpenReplay={openMotoGpReplayWatch}
+          onCloseReplay={() => {
+            setActiveMotogpReplayTarget(null);
+            setActiveMotogpReplayDetail(null);
+          }}
+          onLoadStandings={loadMotoGpStandings}
+          onLoadCalendar={loadMotoGpCalendar}
+          onLoadResults={loadMotoGpResults}
+        />
+      );
+    }
     if (selectedTab === "LIVE") {
       return (
         <LiveScreen
@@ -1314,6 +1675,8 @@ export const App: React.FC = () => {
   }
 
   const currentSectionMeta = useMemo(() => {
+    if (showMotoGpScreen) return { code: "MOTOGP", title: "MotoGP Stream & Telemetry", canBack: true };
+    if (showDeveloperScreen) return { code: "DEVELOPER", title: "Informasi Developer", canBack: true };
     if (showDonateScreen) return { code: "SUPPORT", title: "Dukung Server INDOF1", canBack: true };
     if (showAdminScreen) return { code: "ADMIN", title: "Panel Administrasi", canBack: true };
     if (showPremiumScreen) return { code: "VIP PASS", title: "IndoF1 VIP Preview", canBack: true };
@@ -1337,6 +1700,8 @@ export const App: React.FC = () => {
         return { code: "CALENDAR", title: "Kalender Balapan WIB", canBack: false };
     }
   }, [
+    showMotoGpScreen,
+    showDeveloperScreen,
     showDonateScreen,
     showAdminScreen,
     showPremiumScreen,
@@ -1347,10 +1712,14 @@ export const App: React.FC = () => {
   ]);
 
   const handleTopRefresh = () => {
-    if (showAdminScreen) {
+    if (showMotoGpScreen) {
+      loadMotoGpAuto(true);
+      loadMotoGpLiveTiming(false);
+    } else if (showAdminScreen) {
       loadAdminDashboard();
     } else if (selectedTab === "HOME") {
       loadAuto(true);
+      loadMotoGpAuto(false);
       loadNews(true);
       loadSchedule(true);
       loadLeaderboard();
@@ -1367,7 +1736,12 @@ export const App: React.FC = () => {
   };
 
   const handleTopBack = () => {
-    if (showDonateScreen) setShowDonateScreen(false);
+    if (activeMotogpReplayTarget) {
+      setActiveMotogpReplayTarget(null);
+      setActiveMotogpReplayDetail(null);
+    } else if (showMotoGpScreen) setShowMotoGpScreen(false);
+    else if (showDeveloperScreen) setShowDeveloperScreen(false);
+    else if (showDonateScreen) setShowDonateScreen(false);
     else if (showAdminScreen) setShowAdminScreen(false);
     else if (showPremiumScreen) setShowPremiumScreen(false);
     else if (activeReplayTarget) {
@@ -1398,16 +1772,32 @@ export const App: React.FC = () => {
           checkingUpdate={checkingUpdate}
           hasPendingUpdate={updateState.kind !== "idle"}
           activeOverlay={
-            showDonateScreen
-              ? "DONATE"
-              : showAdminScreen
-                ? "ADMIN"
-                : showPremiumScreen
-                  ? "VIP"
-                  : null
+            showMotoGpScreen
+              ? "MOTOGP"
+              : showDeveloperScreen
+                ? "DEVELOPER"
+                : showDonateScreen
+                  ? "DONATE"
+                  : showAdminScreen
+                    ? "ADMIN"
+                    : showPremiumScreen
+                      ? "VIP"
+                      : null
           }
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          onSelectTab={navigateToTab}
+          onSelectTab={(tab) => {
+            setShowMotoGpScreen(false);
+            setShowDeveloperScreen(false);
+            navigateToTab(tab);
+          }}
+          onOpenMotoGp={openMotoGpScreen}
+          onOpenDeveloper={() => {
+            setShowDeveloperScreen(true);
+            setShowMotoGpScreen(false);
+            setShowDonateScreen(false);
+            setShowAdminScreen(false);
+            setShowPremiumScreen(false);
+          }}
           onOpenDiscord={() => {
             openExternalUrl("https://discord.gg/XKhCxug4ha").catch((err: any) =>
               showToast(String(err || "Gagal membuka tautan Discord."))
@@ -1416,16 +1806,22 @@ export const App: React.FC = () => {
           onCheckUpdates={() => runCheckForUpdates(true)}
           onOpenDonate={() => {
             setShowDonateScreen(true);
+            setShowMotoGpScreen(false);
+            setShowDeveloperScreen(false);
             setShowAdminScreen(false);
             setShowPremiumScreen(false);
           }}
           onOpenPremium={() => {
             setShowPremiumScreen(true);
+            setShowMotoGpScreen(false);
+            setShowDeveloperScreen(false);
             setShowDonateScreen(false);
             setShowAdminScreen(false);
           }}
           onOpenAdmin={() => {
             setShowAdminScreen(true);
+            setShowMotoGpScreen(false);
+            setShowDeveloperScreen(false);
             setShowDonateScreen(false);
             setShowPremiumScreen(false);
             loadAdminDashboard();
@@ -1717,6 +2113,78 @@ export const App: React.FC = () => {
                 }
               }}
             />
+          ) : showMotoGpScreen ? (
+            <MotoGpScreen
+              user={user}
+              viewerCount={viewerCount}
+              motogpAuto={motogpAuto}
+              motogpAutoLoading={motogpAutoLoading}
+              motogpStatus={motogpStatus}
+              motogpStreamChoice={motogpStreamChoice}
+              motogpLiveTiming={motogpLiveTiming}
+              motogpLiveTimingLoading={motogpLiveTimingLoading}
+              motogpLiveTimingError={motogpLiveTimingError}
+              motogpCalendar={motogpCalendar}
+              motogpCalendarLoading={motogpCalendarLoading}
+              motogpCalendarError={motogpCalendarError}
+              motogpStandings={motogpStandings}
+              motogpStandingsCategory={motogpStandingsCategory}
+              motogpStandingsLoading={motogpStandingsLoading}
+              motogpStandingsError={motogpStandingsError}
+              motogpResults={motogpResults}
+              motogpResultsLoading={motogpResultsLoading}
+              motogpResultsError={motogpResultsError}
+              motogpChatMessages={motogpChatMessages}
+              motogpChatSending={motogpChatSending}
+              motogpReplayYears={motogpReplayYears}
+              selectedMotoGpReplayYear={selectedMotogpReplayYear}
+              motogpReplays={motogpReplays}
+              motogpReplaysLoading={motogpReplaysLoading}
+              motogpReplaysError={motogpReplaysError}
+              activeReplayTarget={activeMotogpReplayTarget}
+              activeReplayDetail={activeMotogpReplayDetail}
+              activeReplayLoading={activeMotogpReplayLoading}
+              activeReplayError={activeMotogpReplayError}
+              isFullscreen={false}
+              isMiniOverlay={false}
+              simulcastSyncTargetProvider={currentMotoGpSimulcastPositionSec}
+              onBack={() => setShowMotoGpScreen(false)}
+              onToggleFullscreen={toggleFullscreen}
+              onRequestMiniOverlay={requestMiniOverlay}
+              onExitMiniOverlay={exitMiniOverlay}
+              onRefreshAll={() => {
+                loadMotoGpAuto(true);
+                loadMotoGpLiveTiming(false);
+              }}
+              onSelectStreamChoice={(c) => {
+                setMotogpStreamChoice(c);
+                userPickedMotogpModeRef.current = true;
+              }}
+              onSendChat={handleSendMotoGpChat}
+              onRequireLogin={() => setShowAuthSheet(true)}
+              onSelectReplayYear={(yr) => loadMotoGpReplays(yr)}
+              onOpenReplay={openMotoGpReplayWatch}
+              onCloseReplay={() => {
+                setActiveMotogpReplayTarget(null);
+                setActiveMotogpReplayDetail(null);
+              }}
+              onLoadStandings={loadMotoGpStandings}
+              onLoadCalendar={loadMotoGpCalendar}
+              onLoadResults={loadMotoGpResults}
+            />
+          ) : showDeveloperScreen ? (
+            <DeveloperInfoScreen
+              onBack={() => setShowDeveloperScreen(false)}
+              onOpenExternalUrl={(u) => {
+                openExternalUrl(u).catch((err: any) =>
+                  showToast(String(err || "Gagal membuka tautan."))
+                );
+              }}
+              onOpenDonate={() => {
+                setShowDeveloperScreen(false);
+                setShowDonateScreen(true);
+              }}
+            />
           ) : showPremiumScreen && user?.is_admin ? (
             <PremiumScreen onBack={() => setShowPremiumScreen(false)} />
           ) : selectedTab === "HOME" ? (
@@ -1724,6 +2192,7 @@ export const App: React.FC = () => {
               announcement={announcement}
               announcementDismissed={announcementDismissed}
               autoData={autoData}
+              motogpStatus={motogpStatus}
               schedule={schedule}
               viewerCount={viewerCount}
               statsYear={statsYear}
@@ -1736,8 +2205,10 @@ export const App: React.FC = () => {
               articleLoading={articleLoading}
               articleTranslated={articleTranslated}
               onWatchLive={() => navigateToTab("LIVE")}
+              onOpenMotoGp={openMotoGpScreen}
               onOpenTab={navigateToTab}
               onOpenDonate={() => setShowDonateScreen(true)}
+              onOpenDeveloper={() => setShowDeveloperScreen(true)}
               onPredictTeam={handlePredictTeam}
               onDismissAnnouncement={() => setAnnouncementDismissed(true)}
               onOpenArticle={handleOpenArticle}
@@ -2099,6 +2570,10 @@ export const App: React.FC = () => {
               setShowProfileSheet(false);
               setShowDonateScreen(true);
             }}
+            onOpenDeveloper={() => {
+              setShowProfileSheet(false);
+              setShowDeveloperScreen(true);
+            }}
             onOpenPremium={() => {
               setShowProfileSheet(false);
               setShowPremiumScreen(true);
@@ -2170,9 +2645,11 @@ const DesktopSidebarNav: React.FC<{
   appVersionName: string;
   checkingUpdate: boolean;
   hasPendingUpdate: boolean;
-  activeOverlay: "DONATE" | "ADMIN" | "VIP" | null;
+  activeOverlay: "MOTOGP" | "DEVELOPER" | "DONATE" | "ADMIN" | "VIP" | null;
   onToggleCollapse: () => void;
   onSelectTab: (tab: AppTab) => void;
+  onOpenMotoGp: () => void;
+  onOpenDeveloper: () => void;
   onOpenDiscord: () => void;
   onCheckUpdates: () => void;
   onOpenDonate: () => void;
@@ -2190,6 +2667,8 @@ const DesktopSidebarNav: React.FC<{
   activeOverlay,
   onToggleCollapse,
   onSelectTab,
+  onOpenMotoGp,
+  onOpenDeveloper,
   onOpenDiscord,
   onCheckUpdates,
   onOpenDonate,
@@ -2455,6 +2934,22 @@ const DesktopSidebarNav: React.FC<{
               LAINNYA
             </div>
           )}
+
+          <SidebarSecondaryBtn
+            label="MotoGP Live & Replays"
+            collapsed={collapsed}
+            active={activeOverlay === "MOTOGP"}
+            icon={<Flag size={18} color={activeOverlay === "MOTOGP" ? "#FF241E" : "#A4A6B0"} />}
+            onClick={onOpenMotoGp}
+          />
+
+          <SidebarSecondaryBtn
+            label="Informasi Developer"
+            collapsed={collapsed}
+            active={activeOverlay === "DEVELOPER"}
+            icon={<Code2 size={18} color={activeOverlay === "DEVELOPER" ? "#FF241E" : "#A4A6B0"} />}
+            onClick={onOpenDeveloper}
+          />
 
           <SidebarSecondaryBtn
             label="Join Discord IndoF1"

@@ -300,6 +300,15 @@ impl IndoF1Core {
         self.get_json("/api/auth/providers", 300)
     }
 
+    pub fn get_motogp_path(&self, path: &str, ttl_secs: u64) -> Result<RawApiResponse, CoreError> {
+        if !path.starts_with("/api/motogp/") {
+            return Err(CoreError::InvalidInput {
+                msg: "Endpoint MotoGP tidak valid.".to_string(),
+            });
+        }
+        self.get_json(path, ttl_secs)
+    }
+
     pub fn login(&self, identifier: &str, password: &str) -> Result<RawApiResponse, CoreError> {
         self.ensure_csrf()?;
         let res = self.post_json(

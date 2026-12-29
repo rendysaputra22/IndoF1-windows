@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import {
   ArrowLeft,
   Camera,
+  Code2,
   Crown,
   HeartHandshake,
   LogOut,
@@ -47,6 +48,7 @@ interface ProfileSocialProps {
   onCloseDm: () => void;
   onSendDm: (message: string) => void;
   onOpenDonate: () => void;
+  onOpenDeveloper: () => void;
   onOpenPremium: () => void;
   onOpenAdmin: () => void;
   onLogout: () => void;
@@ -71,6 +73,7 @@ export const ProfileSocialSheetContent: React.FC<ProfileSocialProps> = ({
   onCloseDm,
   onSendDm,
   onOpenDonate,
+  onOpenDeveloper,
   onOpenPremium,
   onOpenAdmin,
   onLogout,
@@ -346,15 +349,22 @@ export const ProfileSocialSheetContent: React.FC<ProfileSocialProps> = ({
               onClick={onOpenDonate}
               style={{ flex: 1 }}
             />
-            {user.is_admin && (
-              <GlassSecondaryButton
-                text="Admin"
-                icon={<Shield size={15} />}
-                onClick={onOpenAdmin}
-                style={{ flex: 1 }}
-              />
-            )}
+            <GlassSecondaryButton
+              text="Developer"
+              icon={<Code2 size={15} />}
+              onClick={onOpenDeveloper}
+              style={{ flex: 1 }}
+            />
           </div>
+
+          {user.is_admin && (
+            <GlassSecondaryButton
+              text="Admin Panel"
+              icon={<Shield size={15} />}
+              fullWidth
+              onClick={onOpenAdmin}
+            />
+          )}
 
           {user.is_admin && (
             <GlassSecondaryButton

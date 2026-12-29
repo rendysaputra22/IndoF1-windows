@@ -286,7 +286,7 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
             isLive={isLiveStream}
             isSimulcast={isSimulcast}
             isFullscreen
-            showQualitySelector={isF1TvActive}
+            showQualitySelector={true}
             showSidebarToggle
             sidebarOpen={landscapeSidebarOpen}
             externalVolumeScale={playingRadioKey ? 0.16 : 1}
@@ -555,7 +555,7 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
           isLive={isLiveStream}
           isSimulcast={isSimulcast}
           isFullscreen={false}
-          showQualitySelector={isF1TvActive}
+          showQualitySelector={true}
           externalVolumeScale={playingRadioKey ? 0.16 : 1}
           onRequestMiniOverlay={onRequestMiniOverlay}
           onToggleFullscreen={onToggleFullscreen}

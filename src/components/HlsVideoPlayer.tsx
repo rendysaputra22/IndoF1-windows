@@ -65,7 +65,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   isSimulcast = false,
   isFullscreen,
   isMiniOverlay = false,
-  showQualitySelector = false,
+  showQualitySelector = true,
   showSidebarToggle = false,
   sidebarOpen = false,
   externalVolumeScale = 1,
@@ -99,6 +99,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     { label: "Auto", levelIndex: -1, height: null },
   ]);
   const [selectedHeight, setSelectedHeight] = useState<number | null>(null);
+  const [activeVideoHeight, setActiveVideoHeight] = useState<number | null>(null);
   const [shutterKey, setShutterKey] = useState(0);
   const [miniPresetIdx, setMiniPresetIdx] = useState(1);
 
@@ -128,6 +129,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     setErrorMsg(null);
     setQualityMenuOpen(false);
     setSelectedHeight(null);
+    setActiveVideoHeight(null);
     setQualities([{ label: "Auto", levelIndex: -1, height: null }]);
 
     const clean = (streamUrl || "").trim();
@@ -148,6 +150,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       clean.toLowerCase().includes(".m3u8") ||
       clean.toLowerCase().includes("m3u8") ||
       clean.toLowerCase().includes("/api/f1tv/") ||
+      clean.toLowerCase().includes("/api/motogp/") ||
       (clean.toLowerCase().includes("/proxy?") && !clean.toLowerCase().includes(".mp4"));
 
     const initialSeek = isSimulcast
@@ -178,8 +181,9 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: isLive,
-        maxBufferLength: 24,
-        maxMaxBufferLength: 40,
+        capLevelToPlayerSize: false,
+        maxBufferLength: 28,
+        maxMaxBufferLength: 48,
         backBufferLength: 15,
       });
       hlsRef.current = hls;
@@ -203,6 +207,13 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
           })),
         ]);
         tryAutoPlay();
+      });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_ev, data) => {
+        const lvl = hls.levels?.[data.level];
+        if (lvl?.height && lvl.height > 0) {
+          setActiveVideoHeight(lvl.height);
+        }
       });
 
       hls.on(Hls.Events.ERROR, (_ev, data) => {
@@ -261,6 +272,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     const onCanPlay = () => {
       setIsBuffering(false);
       if (Number.isFinite(video.duration)) setDurationSec(video.duration);
+      if (video.videoHeight > 0) setActiveVideoHeight(video.videoHeight);
     };
     const onError = () => {
       if (!streamUrl) return;
@@ -755,7 +767,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                   }}
                 >
                   {isLive
-                    ? "LIVE · F1 TV"
+                    ? "LIVE"
                     : isSimulcast
                       ? `SYNC · ${formatSeconds(positionSec)} / ${formatSeconds(durationSec)}`
                       : `${formatSeconds(positionSec)} / ${formatSeconds(durationSec)}`}
@@ -763,7 +775,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {showQualitySelector && (
+                {showQualitySelector && (qualities.length > 1 || activeVideoHeight !== null) && (
                   <button
                     type="button"
                     onClick={(e) => {
@@ -785,7 +797,13 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                     }}
                   >
                     <SlidersHorizontal size={13} />
-                    <span>{selectedHeight ? `${selectedHeight}p` : "AUTO"}</span>
+                    <span>
+                      {selectedHeight
+                        ? `${selectedHeight}p`
+                        : activeVideoHeight
+                          ? `AUTO ${activeVideoHeight}p`
+                          : "AUTO"}
+                    </span>
                   </button>
                 )}
 
@@ -839,7 +857,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* F1 TV Resolution Popup */}
+      {/* Universal Resolution Selector Popup */}
       {!isMiniOverlay && qualityMenuOpen && showQualitySelector && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -847,7 +865,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
             position: "absolute",
             right: 12,
             bottom: 58,
-            width: 144,
+            width: 156,
             borderRadius: 10,
             background: "rgba(16,18,24,0.95)",
             border: "1px solid rgba(255,255,255,0.16)",
@@ -868,10 +886,14 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
               padding: "4px 8px",
             }}
           >
-            RESOLUSI F1 TV
+            RESOLUSI VIDEO
           </div>
           {qualities.map((opt) => {
             const active = selectedHeight === opt.height;
+            const rowLabel =
+              opt.height === null && activeVideoHeight !== null
+                ? `Auto (${activeVideoHeight}p)`
+                : opt.label;
             return (
               <button
                 key={opt.label}
@@ -891,7 +913,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                   fontWeight: active ? 700 : 500,
                 }}
               >
-                <span>{opt.label}</span>
+                <span>{rowLabel}</span>
                 {active && (
                   <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#fff" }} />
                 )}

@@ -3,6 +3,7 @@
 mod core;
 mod deep_link;
 mod media_proxy;
+mod notifications;
 mod session;
 mod updater;
 
@@ -12,6 +13,8 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
 
 use crate::core::{IndoF1Core, DEFAULT_BASE_URL};
@@ -440,12 +443,98 @@ fn dispatch_api(
             )
             .map_err(|e| e.to_string())?,
         ),
+        "get_motogp_auto" => {
+            let force = bool_p(params, "force", false);
+            let path = if force { "/api/motogp/auto?refresh=1" } else { "/api/motogp/auto" };
+            parse_raw(core.get_motogp_path(path, if force { 0 } else { 5 }).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_status" => {
+            let force = bool_p(params, "force", false);
+            let path = if force { "/api/motogp/status?refresh=1" } else { "/api/motogp/status" };
+            parse_raw(core.get_motogp_path(path, if force { 0 } else { 5 }).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_live_timing" => parse_raw(
+            core.get_motogp_path("/api/motogp/live-timing", 0)
+                .map_err(|e| e.to_string())?,
+        ),
+        "get_motogp_calendar" => {
+            let season = i64_p(params, "season", 0);
+            let path = if season > 0 {
+                format!("/api/motogp/calendar?season={season}")
+            } else {
+                "/api/motogp/calendar".to_string()
+            };
+            parse_raw(core.get_motogp_path(&path, 120).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_standings" => {
+            let cat = str_p(params, "category");
+            let season = i64_p(params, "season", 0);
+            let cat_clean = if cat.is_empty() { "MotoGP" } else { cat };
+            let mut path = format!("/api/motogp/standings?category={}", url_encode_simple(cat_clean));
+            if season > 0 {
+                path.push_str(&format!("&season={season}"));
+            }
+            parse_raw(core.get_motogp_path(&path, 120).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_results" => {
+            let season = i64_p(params, "season", 0);
+            let ev = str_p(params, "event");
+            let sess = str_p(params, "session");
+            let mut qs: Vec<String> = Vec::new();
+            if season > 0 {
+                qs.push(format!("season={season}"));
+            }
+            if !ev.is_empty() {
+                qs.push(format!("event={}", url_encode_simple(ev)));
+            }
+            if !sess.is_empty() {
+                qs.push(format!("session={}", url_encode_simple(sess)));
+            }
+            let path = if qs.is_empty() {
+                "/api/motogp/results".to_string()
+            } else {
+                format!("/api/motogp/results?{}", qs.join("&"))
+            };
+            parse_raw(core.get_motogp_path(&path, 120).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_replays" => {
+            let year = i64_p(params, "year", 2026);
+            let force = bool_p(params, "force", false);
+            let mut path = format!("/api/motogp/replays?year={year}");
+            if force {
+                path.push_str("&refresh=1");
+            }
+            parse_raw(core.get_motogp_path(&path, if force { 0 } else { 120 }).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_replay" => {
+            let year = i64_p(params, "year", 2026);
+            let round = i64_p(params, "round", 22);
+            let session_k = str_p(params, "session");
+            let player = i64_p(params, "player", 1);
+            let sess_clean = if session_k.is_empty() { "motogp_race" } else { session_k };
+            let path = format!(
+                "/api/motogp/replay?year={year}&round={round}&session={}&player={player}",
+                url_encode_simple(sess_clean)
+            );
+            parse_raw(core.get_motogp_path(&path, 60).map_err(|e| e.to_string())?)
+        }
         "clear_cache" => {
             core.clear_cache();
             Ok(serde_json::json!({ "ok": true }))
         }
         _ => Err(format!("Unknown API action: {action}")),
     }
+}
+
+fn url_encode_simple(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -598,6 +687,56 @@ fn main() {
                 deep_link::save_ipc_endpoint(port, &token_for_save);
             }
 
+            // Build Windows System Tray so INDOF1 keeps listening for admin announcements
+            // and update alerts quietly in the background even when the window is closed.
+            if let (Ok(open_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "open", "Buka INDOF1", true, None::<&str>),
+                MenuItem::with_id(app, "quit", "Keluar INDOF1", true, None::<&str>),
+            ) {
+                if let Ok(menu) = Menu::with_items(app, &[&open_item, &quit_item]) {
+                    let mut tray_builder = TrayIconBuilder::with_id("indof1-tray")
+                        .tooltip("INDOF1 Desktop")
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app, event| match event.id.as_ref() {
+                            "open" => {
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            "quit" => {
+                                deep_link::clear_ipc_endpoint_if_self();
+                                app.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let app = tray.app_handle();
+                                if let Some(win) = app.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon() {
+                        tray_builder = tray_builder.icon(icon.clone());
+                    }
+                    let _ = tray_builder.build(app);
+                }
+            }
+
+            // Start background watcher for Admin Announcements & Update Windows Toast alerts
+            notifications::start_background_watcher(core.clone(), app.handle().clone());
+
             let updater = Arc::new(UpdaterState::new());
             app.manage(AppState {
                 core,
@@ -609,10 +748,17 @@ fn main() {
             });
             Ok(())
         })
-        .on_window_event(|_window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
                 deep_link::clear_ipc_endpoint_if_self();
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             get_app_config,

@@ -603,3 +603,231 @@ export function normalizeSessionOption(item: ReplaySessionOption | string): Repl
   const safeKey = item.key?.trim() || (item.name || "race").toLowerCase().replace(/\s+/g, "_");
   return { key: safeKey, name: item.name?.trim() || safeKey };
 }
+
+// ---- MotoGP Live Stream, Replays & PulseLive Telemetry ----
+
+export type MotoGpStreamChoice = "REPLAY" | "LIVE_TV";
+
+export interface ActiveMotoGpReplayTarget {
+  year: number;
+  round: number;
+  session: string;
+  player: number;
+  title: string;
+}
+
+export interface MotoGpVariant {
+  id: string;
+  resolution?: string;
+  bandwidth?: number;
+  frame_rate?: string;
+}
+
+export interface MotoGpStatusInfo {
+  configured?: boolean;
+  online?: boolean;
+  ready?: boolean;
+  available?: boolean;
+  mode?: string;
+  title?: string;
+  stream_url?: string;
+  embed_url?: string;
+  variants?: MotoGpVariant[];
+  buffered_runway_sec?: number;
+  server_delay_sec?: number;
+  cache_hit_rate_pct?: number | null;
+  checked_at?: string;
+}
+
+export interface MotoGpLiveHead {
+  category?: string;
+  circuit_name?: string;
+  event_name?: string;
+  event_shortname?: string;
+  session_name?: string;
+  session_shortname?: string;
+  session_status?: string;
+  remaining?: string;
+  date?: string;
+}
+
+export interface MotoGpCircuitInfo {
+  name?: string;
+  country?: string;
+  iso_code?: string;
+  length_meters?: number;
+  left_corners?: number;
+  right_corners?: number;
+}
+
+export interface MotoGpTrackGeometry {
+  points?: number[][];
+  sector_indices?: number[];
+}
+
+export interface MotoGpTimingRow {
+  pos: number;
+  order?: number;
+  number?: string;
+  short?: string;
+  name?: string;
+  team?: string;
+  bike?: string;
+  nation?: string;
+  gap_first?: string;
+  gap_prev?: string;
+  lap_time?: string;
+  last_lap_time?: string;
+  num_lap?: number;
+  on_pit?: boolean;
+  status?: string;
+  tyre?: string;
+  color?: string;
+  sectors?: Record<string, string>;
+}
+
+export interface MotoGpLiveTimingResponse {
+  ok?: boolean;
+  head?: MotoGpLiveHead;
+  circuit?: MotoGpCircuitInfo;
+  track?: MotoGpTrackGeometry;
+  rows?: MotoGpTimingRow[];
+  updated_at?: string;
+}
+
+export interface MotoGpCalendarEvent {
+  round: number;
+  id: string;
+  name?: string;
+  shortname?: string;
+  circuit?: string;
+  country?: string;
+  date_start?: string;
+  date_end?: string;
+  status?: string;
+  kind?: string;
+}
+
+export interface MotoGpCalendarResponse {
+  ok?: boolean;
+  season: number;
+  seasons?: number[];
+  next_race?: MotoGpCalendarEvent | null;
+  events?: MotoGpCalendarEvent[];
+}
+
+export interface MotoGpStandingRow {
+  position: number;
+  number?: string;
+  rider?: string;
+  team?: string;
+  bike?: string;
+  country?: string;
+  points: number;
+  wins?: number;
+  podiums?: number;
+}
+
+export interface MotoGpStandingsResponse {
+  ok?: boolean;
+  season: number;
+  seasons?: number[];
+  category?: string;
+  categories?: string[];
+  standings?: MotoGpStandingRow[];
+}
+
+export interface MotoGpSessionItem {
+  id: string;
+  category?: string;
+  name?: string;
+  shortname?: string;
+  date?: string;
+  status?: string;
+}
+
+export interface MotoGpClassificationRow {
+  position: number;
+  number?: string;
+  rider?: string;
+  team?: string;
+  time?: string;
+  gap?: string;
+  points?: number;
+}
+
+export interface MotoGpResultsResponse {
+  ok?: boolean;
+  season: number;
+  seasons?: number[];
+  events?: MotoGpCalendarEvent[];
+  selected_event?: string;
+  sessions?: MotoGpSessionItem[];
+  selected_session?: string;
+  classification?: MotoGpClassificationRow[];
+}
+
+export interface MotoGpReplaySessionRef {
+  key: string;
+  label: string;
+  active?: boolean;
+}
+
+export interface MotoGpReplayPlayerItem {
+  index: number;
+  label: string;
+  active?: boolean;
+}
+
+export interface MotoGpReplayRoundItem {
+  year: number;
+  round: number;
+  name: string;
+  location?: string;
+  date?: string;
+  date_iso?: string;
+  thumbnail?: string;
+  session: string;
+  session_labels?: string[];
+  sessions?: MotoGpReplaySessionRef[];
+}
+
+export interface MotoGpReplaysResponse {
+  ok?: boolean;
+  year: number;
+  years?: number[];
+  rounds?: MotoGpReplayRoundItem[];
+}
+
+export interface MotoGpReplayDetail {
+  ok?: boolean;
+  year: number;
+  round: number;
+  session: string;
+  session_label?: string;
+  player: number;
+  name: string;
+  location?: string;
+  date?: string;
+  title?: string;
+  thumbnail?: string;
+  stream?: string;
+  proxy_url?: string;
+  type?: string;
+  origin?: string;
+  duration_seconds?: number | null;
+  players?: MotoGpReplayPlayerItem[];
+  sessions?: MotoGpReplaySessionRef[];
+}
+
+export interface MotoGpAutoResponse {
+  ok?: boolean;
+  mode: string;
+  is_race_day?: boolean;
+  server_now?: number;
+  simulcast?: SimulcastClock | null;
+  replay?: MotoGpReplayDetail | null;
+  live_tv?: MotoGpStatusInfo | null;
+  motogp?: MotoGpStatusInfo | null;
+  checked_at?: string;
+}

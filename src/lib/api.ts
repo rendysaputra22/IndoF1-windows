@@ -55,8 +55,8 @@ let cachedConfig: AppBootstrapConfig = {
   viewer_id: "win_default",
   cached_user_json: "",
   last_identifier: "",
-  version_code: 1,
-  version_name: "1.0.0",
+  version_code: 2,
+  version_name: "1.1.0",
 };
 
 export async function loadAppConfig(): Promise<AppBootstrapConfig> {
@@ -152,4 +152,10 @@ export async function listenOAuthDeepLink(
   handler: (ev: OAuthDeepLinkPayload) => void
 ): Promise<UnlistenFn> {
   return await listen<OAuthDeepLinkPayload>("oauth-deep-link", (e) => handler(e.payload));
+}
+
+export async function listenAdminAnnouncement(
+  handler: (ann: Record<string, unknown>) => void
+): Promise<UnlistenFn> {
+  return await listen<Record<string, unknown>>("admin-announcement", (e) => handler(e.payload));
 }

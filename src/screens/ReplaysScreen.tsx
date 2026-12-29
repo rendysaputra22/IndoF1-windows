@@ -116,6 +116,7 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
             isSimulcast={false}
             isFullscreen={isFullscreen}
             isMiniOverlay={isMiniOverlay}
+            showQualitySelector={!isMiniOverlay}
             onRequestMiniOverlay={onRequestMiniOverlay}
             onExitMiniOverlay={onExitMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
@@ -170,6 +171,7 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
             isLive={false}
             isSimulcast={false}
             isFullscreen={false}
+            showQualitySelector={true}
             onRequestMiniOverlay={onRequestMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
           />
