@@ -191,20 +191,11 @@ fn sanitize_file_name(raw: &str, version_code: i32) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         .collect();
-    let lower = cleaned.to_ascii_lowercase();
-    let ok_ext = lower.ends_with(".exe")
-        || lower.ends_with(".msi")
-        || lower.ends_with(".dmg")
-        || lower.ends_with(".pkg");
-    if cleaned.is_empty() || !ok_ext {
-        #[cfg(target_os = "macos")]
-        {
-            format!("INDOF1-Setup-v{version_code}.dmg")
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            format!("INDOF1-Setup-v{version_code}.exe")
-        }
+    if cleaned.is_empty()
+        || (!cleaned.to_ascii_lowercase().ends_with(".exe")
+            && !cleaned.to_ascii_lowercase().ends_with(".msi"))
+    {
+        format!("INDOF1-Setup-v{version_code}.exe")
     } else {
         cleaned
     }
@@ -380,7 +371,7 @@ fn sha256_file(path: &PathBuf) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn has_valid_installer_header(path: &Path) -> bool {
+fn has_valid_windows_binary_header(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
@@ -394,17 +385,9 @@ fn has_valid_installer_header(path: &Path) -> bool {
     if file.read_exact(&mut header).is_err() {
         return false;
     }
-    #[cfg(target_os = "windows")]
-    {
-        let is_pe_exe = header[0] == b'M' && header[1] == b'Z';
-        let is_msi = header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0;
-        is_pe_exe || is_msi
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        // Reject HTML/JSON error pages disguised as DMG/PKG packages
-        !matches!(header[0], b'<' | b'{')
-    }
+    let is_pe_exe = header[0] == b'M' && header[1] == b'Z';
+    let is_msi = header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0;
+    is_pe_exe || is_msi
 }
 
 pub async fn download_and_verify_update(
@@ -431,7 +414,7 @@ pub async fn download_and_verify_update(
     let part_file = dir.join(format!("{safe_name}.part"));
 
     // Fast path: reuse already downloaded & SHA-256 verified file
-    if target_file.is_file() && has_valid_installer_header(&target_file) {
+    if target_file.is_file() && has_valid_windows_binary_header(&target_file) {
         let _ = app.emit(
             "update-progress",
             UpdateProgressEvent {
@@ -622,9 +605,9 @@ pub async fn download_and_verify_update(
         },
     );
 
-    if !has_valid_installer_header(&part_file) {
+    if !has_valid_windows_binary_header(&part_file) {
         let _ = fs::remove_file(&part_file);
-        return Err("File yang diunduh bukan paket installer yang valid.".to_string());
+        return Err("File yang diunduh bukan installer/executable Windows yang valid.".to_string());
     }
 
     let computed_sha: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
@@ -662,7 +645,7 @@ pub fn apply_update_and_restart(app: AppHandle, downloaded_path: String) -> Resu
     const CREATE_NO_WINDOW: u32 = 0x08000000;
 
     let new_file = PathBuf::from(&downloaded_path);
-    if !new_file.is_file() || !has_valid_installer_header(&new_file) {
+    if !new_file.is_file() || !has_valid_windows_binary_header(&new_file) {
         return Err("File update tidak ditemukan atau rusak.".to_string());
     }
 
@@ -758,33 +741,9 @@ pub fn apply_update_and_restart(app: AppHandle, downloaded_path: String) -> Resu
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-pub fn apply_update_and_restart(app: AppHandle, downloaded_path: String) -> Result<(), String> {
-    let new_file = PathBuf::from(&downloaded_path);
-    if !new_file.is_file() || !has_valid_installer_header(&new_file) {
-        return Err("File update macOS tidak ditemukan atau rusak.".to_string());
-    }
-
-    let allowed_dir = fs::canonicalize(updates_dir())
-        .map_err(|e| format!("Gagal memverifikasi direktori update: {e}"))?;
-    let canonical_new = fs::canonicalize(&new_file)
-        .map_err(|e| format!("Gagal memverifikasi jalur file update: {e}"))?;
-    if !canonical_new.starts_with(&allowed_dir) {
-        return Err("Lokasi file installer tidak valid.".to_string());
-    }
-
-    std::process::Command::new("open")
-        .arg(&canonical_new)
-        .spawn()
-        .map_err(|e| format!("Gagal membuka paket DMG: {e}"))?;
-
-    app.exit(0);
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(not(target_os = "windows"))]
 pub fn apply_update_and_restart(_app: AppHandle, _downloaded_path: String) -> Result<(), String> {
-    Err("Auto-update didukung di Windows dan macOS.".to_string())
+    Err("Auto-update hanya didukung di Windows.".to_string())
 }
 
 #[cfg(test)]
@@ -898,20 +857,8 @@ mod tests {
             sanitize_file_name("../../evil/INDOF1-Setup-1.0.1.exe", 2),
             "INDOF1-Setup-1.0.1.exe"
         );
-        assert_eq!(
-            sanitize_file_name("../../evil/IndoF1_1.1.0_universal.dmg", 2),
-            "IndoF1_1.1.0_universal.dmg"
-        );
-        #[cfg(target_os = "macos")]
-        {
-            assert_eq!(sanitize_file_name("bad.bat", 2), "INDOF1-Setup-v2.dmg");
-            assert_eq!(sanitize_file_name("", 5), "INDOF1-Setup-v5.dmg");
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            assert_eq!(sanitize_file_name("bad.bat", 2), "INDOF1-Setup-v2.exe");
-            assert_eq!(sanitize_file_name("", 5), "INDOF1-Setup-v5.exe");
-        }
+        assert_eq!(sanitize_file_name("bad.bat", 2), "INDOF1-Setup-v2.exe");
+        assert_eq!(sanitize_file_name("", 5), "INDOF1-Setup-v5.exe");
     }
 
     #[test]

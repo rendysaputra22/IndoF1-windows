@@ -577,13 +577,6 @@ fn open_external_url(url: String) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(safe_url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
     Ok(())
 }
 
@@ -797,31 +790,6 @@ fn main() {
             resize_mini_overlay,
             start_window_drag,
         ])
-        .build(tauri::generate_context!())
-        .expect("Error while building IndoF1 Desktop")
-        .run(|app_handle, event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                for url in urls {
-                    let raw = url.to_string();
-                    if let Some(payload) = deep_link::parse_indof1_oauth_url(&raw) {
-                        if let Some(state) = app_handle.try_state::<AppState>() {
-                            if let Ok(mut guard) = state.pending_deep_link.lock() {
-                                *guard = Some(payload.clone());
-                            }
-                        }
-                        if let Some(win) = app_handle.get_webview_window("main") {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
-                        let _ = app_handle.emit("oauth-deep-link", payload);
-                    }
-                }
-            }
-            #[cfg(not(target_os = "macos"))]
-            {
-                let _ = (app_handle, event);
-            }
-        });
+        .run(tauri::generate_context!())
+        .expect("Error while running IndoF1 Desktop");
 }

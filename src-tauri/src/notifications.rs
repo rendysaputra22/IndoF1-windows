@@ -94,19 +94,7 @@ $toast = [Windows.UI.Notifications.ToastNotification]::new($xml);\
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
     }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("osascript")
-            .args([
-                "-e",
-                "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run",
-                "--",
-                title.trim(),
-                body.trim(),
-            ])
-            .spawn();
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (title, body);
     }
