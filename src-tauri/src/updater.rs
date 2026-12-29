@@ -756,20 +756,20 @@ mod tests {
           "ok": true,
           "available": true,
           "platform": "windows",
-          "latest_version": "1.0.1",
-          "latest_version_code": 2,
+          "latest_version": "9.9.0",
+          "latest_version_code": 99,
           "min_supported_version_code": 1,
           "force_update": false,
-          "title": "Pembaruan INDOF1 Desktop v1.0.1",
+          "title": "Pembaruan INDOF1 Desktop v9.9.0",
           "release_notes": "Perbaikan performa & player.",
           "pub_date": "2026-12-27T08:00:00Z",
-          "download_url": "/api/desktop/download?platform=windows&v=2",
-          "file_name": "INDOF1-Setup-1.0.1.exe",
+          "download_url": "/api/desktop/download?platform=windows&v=99",
+          "file_name": "INDOF1-Setup-9.9.0.exe",
           "file_size_bytes": 15482910,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           "signature": "",
           "platforms": {
-            "windows": { "file_name": "INDOF1-Setup-1.0.1.exe" }
+            "windows": { "file_name": "INDOF1-Setup-9.9.0.exe" }
           }
         }"#;
 
@@ -779,13 +779,13 @@ mod tests {
         assert!(info.has_update);
         assert!(!info.mandatory);
         assert_eq!(info.platform, "windows");
-        assert_eq!(info.latest_version, "1.0.1");
-        assert_eq!(info.latest_version_code, 2);
-        assert_eq!(info.file_name, "INDOF1-Setup-1.0.1.exe");
+        assert_eq!(info.latest_version, "9.9.0");
+        assert_eq!(info.latest_version_code, 99);
+        assert_eq!(info.file_name, "INDOF1-Setup-9.9.0.exe");
         assert_eq!(info.file_size_bytes, 15482910);
         assert_eq!(
             info.download_url,
-            "https://app.nontonf1.my.id/api/desktop/download?platform=windows&v=2"
+            "https://app.nontonf1.my.id/api/desktop/download?platform=windows&v=99"
         );
     }
 
@@ -837,12 +837,12 @@ mod tests {
           "ok": true,
           "available": true,
           "platform": "windows",
-          "latest_version": "1.0.2",
-          "latest_version_code": 3,
-          "min_supported_version_code": 2,
+          "latest_version": "9.9.1",
+          "latest_version_code": 100,
+          "min_supported_version_code": 99,
           "force_update": false,
-          "download_url": "/api/desktop/download?platform=windows&v=3",
-          "file_name": "INDOF1-Setup-1.0.2.exe",
+          "download_url": "/api/desktop/download?platform=windows&v=100",
+          "file_name": "INDOF1-Setup-9.9.1.exe",
           "file_size_bytes": 15482910,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         }"#;
