@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::core::{IndoF1Core, APP_CLIENT_HEADER};
 
-pub const CURRENT_VERSION_CODE: i32 = 2;
+pub const CURRENT_VERSION_CODE: i32 = 3;
 pub const CURRENT_VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024; // 150 MB safety cap
 
@@ -861,12 +861,12 @@ mod tests {
           "ok": true,
           "available": true,
           "platform": "windows",
-          "latest_version": "1.0.2",
-          "latest_version_code": 3,
+          "latest_version": "9.9.0",
+          "latest_version_code": 99,
           "min_supported_version_code": 1,
           "force_update": true,
-          "download_url": "/api/desktop/download?platform=windows&v=3",
-          "file_name": "INDOF1-Setup-1.0.2.exe",
+          "download_url": "/api/desktop/download?platform=windows&v=99",
+          "file_name": "INDOF1-Setup-9.9.0.exe",
           "file_size_bytes": 15482910,
           "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         }"#;

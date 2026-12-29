@@ -615,8 +615,9 @@ fn set_mini_overlay_mode(
     } else {
         let _ = window.set_always_on_top(false);
         let _ = window.set_decorations(true);
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(900.0, 620.0))));
-        let _ = window.set_size(Size::Logical(LogicalSize::new(1280.0, 800.0)));
+        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(820.0, 540.0))));
+        let _ = window.set_size(Size::Logical(LogicalSize::new(1100.0, 660.0)));
+        let _ = window.center();
     }
     Ok(())
 }
@@ -738,6 +739,21 @@ fn main() {
                         tray_builder = tray_builder.icon(icon.clone());
                     }
                     let _ = tray_builder.build(app);
+                }
+            }
+
+            // Ensure main window fits comfortably inside smaller laptop screens (e.g. 1366x768 or 150% DPI scaling)
+            // so the native titlebar (minimize/maximize/close) is never pushed off-screen.
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_decorations(true);
+                if let Ok(Some(mon)) = win.current_monitor() {
+                    let scale = mon.scale_factor().max(1.0);
+                    let mon_w = (mon.size().width as f64) / scale;
+                    let mon_h = (mon.size().height as f64) / scale;
+                    let safe_w = (mon_w - 48.0).clamp(820.0, 1100.0);
+                    let safe_h = (mon_h - 88.0).clamp(540.0, 660.0);
+                    let _ = win.set_size(Size::Logical(LogicalSize::new(safe_w, safe_h)));
+                    let _ = win.center();
                 }
             }
 

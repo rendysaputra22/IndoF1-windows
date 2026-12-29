@@ -55,8 +55,8 @@ let cachedConfig: AppBootstrapConfig = {
   viewer_id: "win_default",
   cached_user_json: "",
   last_identifier: "",
-  version_code: 2,
-  version_name: "1.1.0",
+  version_code: 3,
+  version_name: "1.1.1",
 };
 
 export async function loadAppConfig(): Promise<AppBootstrapConfig> {
