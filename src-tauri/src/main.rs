@@ -618,13 +618,6 @@ fn set_mini_overlay_mode(
         let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(900.0, 620.0))));
         let _ = window.set_size(Size::Logical(LogicalSize::new(1280.0, 800.0)));
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(safe_url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
     Ok(())
 }
 
