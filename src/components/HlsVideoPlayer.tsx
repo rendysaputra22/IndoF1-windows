@@ -23,6 +23,7 @@ import {
   LiveStatusChip,
   TelemetryEqualizerBars,
 } from "./LiquidGlass";
+import { AdGatePlayerPlaceholder, useAdGate } from "./AdGateContext";
 
 export interface VideoQualityOption {
   label: string;
@@ -91,6 +92,8 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   onPosRef.current = onPositionSeconds;
   const onProgressRef = useRef(onProgressSample);
   onProgressRef.current = onProgressSample;
+  const adGate = useAdGate();
+  const gatedStreamUrl = adGate.unlocked ? streamUrl : "";
   const [isCompactHud, setIsCompactHud] = useState(false);
 
   useEffect(() => {
@@ -149,7 +152,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     setActiveVideoHeight(null);
     setQualities([{ label: "Auto", levelIndex: -1, height: null }]);
 
-    const clean = (streamUrl || "").trim();
+    const clean = (gatedStreamUrl || "").trim();
     if (!clean) {
       video.removeAttribute("src");
       video.load();
@@ -266,7 +269,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [streamUrl]);
+  }, [gatedStreamUrl]);
 
   // Video event listeners & 500ms position + Simulcast drift lock
   useEffect(() => {
@@ -292,7 +295,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       if (video.videoHeight > 0) setActiveVideoHeight(video.videoHeight);
     };
     const onError = () => {
-      if (!streamUrl) return;
+      if (!gatedStreamUrl) return;
       setIsBuffering(false);
       setErrorMsg("Koneksi stream terputus atau format tidak dapat diputar. Coba muat ulang.");
     };
@@ -418,6 +421,15 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
           border: "1px solid rgba(255,255,255,0.10)",
           overflow: "hidden",
         };
+
+  if (!adGate.unlocked) {
+    return (
+      <AdGatePlayerPlaceholder
+        title={title}
+        isFullscreen={isFullscreen || isMiniOverlay}
+      />
+    );
+  }
 
   return (
     <div

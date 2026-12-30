@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::core::{IndoF1Core, APP_CLIENT_HEADER};
 
-pub const CURRENT_VERSION_CODE: i32 = 4;
+pub const CURRENT_VERSION_CODE: i32 = 5;
 pub const CURRENT_VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024; // 150 MB safety cap
 

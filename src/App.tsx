@@ -79,6 +79,7 @@ import {
 import { LaunchSplashScreen } from "./components/LaunchSplashScreen";
 import { LiquidGlassSurface, ModalSheet } from "./components/LiquidGlass";
 import { AppUpdateUiState, UpdateOverlay } from "./components/UpdateOverlay";
+import { AdGateContext, AdGateUnlockModal } from "./components/AdGateContext";
 import { HomeScreen } from "./screens/HomeScreen";
 import { LiveScreen } from "./screens/LiveScreen";
 import { ReplaysScreen } from "./screens/ReplaysScreen";
@@ -115,11 +116,40 @@ export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Desktop Auto-Update state (/api/desktop/version?platform=windows)
-  const [appVersionName, setAppVersionName] = useState("1.1.1");
+  const [appVersionName, setAppVersionName] = useState("1.1.3");
   const [updateState, setUpdateState] = useState<AppUpdateUiState>({ kind: "idle" });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const dismissedUpdateCodeRef = useRef<number>(0);
   const handledOAuthCodeRef = useRef<string>("");
+
+  // Monetag 24-Hour Ad-Unlock Gate state
+  const [adGateEnabled, setAdGateEnabled] = useState(false);
+  const [adGateDurationSec, setAdGateDurationSec] = useState(86400);
+  const [adUnlockToken, setAdUnlockToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem("indof1_ad_unlock_tok_v1") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [adUnlockExpiresAtSec, setAdUnlockExpiresAtSec] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem("indof1_ad_unlock_exp_v1") || "0") || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [adGateLoading, setAdGateLoading] = useState(false);
+  const [showAdGateModal, setShowAdGateModal] = useState(false);
+  const [pendingAdGateNonce, setPendingAdGateNonce] = useState("");
+  const adGateAutoPromptedRef = useRef(false);
+
+  const isStreamUnlocked = useMemo(() => {
+    if (user?.is_admin || user?.is_premium) return true;
+    if (!adGateEnabled) return true;
+    const nowSec = Math.floor(Date.now() / 1000);
+    return Boolean(adUnlockToken && adUnlockExpiresAtSec > nowSec);
+  }, [user?.is_admin, user?.is_premium, adGateEnabled, adUnlockToken, adUnlockExpiresAtSec]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMiniOverlay, setIsMiniOverlay] = useState(false);
@@ -744,6 +774,32 @@ export const App: React.FC = () => {
     loadSchedule(false);
     loadLeaderboard();
     loadNews(false);
+    apiCall<{
+      ok?: boolean;
+      enabled?: boolean;
+      duration_sec?: number;
+      exempt?: boolean;
+      unlocked?: boolean;
+      expires_at?: number;
+    }>("get_ad_gate_config", { token: adUnlockToken })
+      .then((ag) => {
+        if (typeof ag.enabled === "boolean") setAdGateEnabled(ag.enabled);
+        if (ag.duration_sec && ag.duration_sec > 0) setAdGateDurationSec(ag.duration_sec);
+        if (ag.unlocked === false && adUnlockToken && ag.enabled && !ag.exempt) {
+          setAdUnlockToken("");
+          setAdUnlockExpiresAtSec(0);
+          try {
+            localStorage.removeItem("indof1_ad_unlock_tok_v1");
+            localStorage.removeItem("indof1_ad_unlock_exp_v1");
+          } catch {}
+        } else if (ag.expires_at && ag.expires_at > 0) {
+          setAdUnlockExpiresAtSec(ag.expires_at);
+          try {
+            localStorage.setItem("indof1_ad_unlock_exp_v1", String(ag.expires_at));
+          } catch {}
+        }
+      })
+      .catch(() => {});
     runCheckForUpdates(false);
   }, [loadAnnouncement, loadAuto, loadFriends, loadLeaderboard, loadNews, loadSchedule, runCheckForUpdates]);
 
@@ -1750,7 +1806,150 @@ export const App: React.FC = () => {
     }
   };
 
+  const applyAdUnlock = useCallback(
+    (token: string, expiresAtSec: number) => {
+      const clean = (token || "").trim();
+      if (clean.length < 16) return;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const exp = expiresAtSec > nowSec ? expiresAtSec : nowSec + adGateDurationSec;
+      setAdUnlockToken(clean);
+      setAdUnlockExpiresAtSec(exp);
+      setPendingAdGateNonce("");
+      setShowAdGateModal(false);
+      adGateAutoPromptedRef.current = false;
+      try {
+        localStorage.setItem("indof1_ad_unlock_tok_v1", clean);
+        localStorage.setItem("indof1_ad_unlock_exp_v1", String(exp));
+      } catch {}
+      const hrs = Math.max(1, Math.round(adGateDurationSec / 3600));
+      showToast(`Akses ${hrs} jam aktif! Selamat menonton.`);
+    },
+    [adGateDurationSec, showToast]
+  );
+
+  const checkPendingAdGateStatus = useCallback(
+    async (showPendingToast = false) => {
+      if (!pendingAdGateNonce || isStreamUnlocked) return;
+      try {
+        const st = await apiCall<{
+          ok?: boolean;
+          completed?: boolean;
+          expired?: boolean;
+          unlock_token?: string;
+          expires_at?: number;
+        }>("get_ad_gate_status", { nonce: pendingAdGateNonce });
+        if (st.completed && st.unlock_token) {
+          applyAdUnlock(st.unlock_token, st.expires_at || 0);
+        } else if (st.expired) {
+          setPendingAdGateNonce("");
+          if (showPendingToast) showToast("Sesi sponsor kedaluwarsa. Coba buka lagi.");
+        } else if (showPendingToast) {
+          showToast("Selesaikan halaman sponsor di browser lalu tekan tombol aktifkan.");
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    },
+    [pendingAdGateNonce, isStreamUnlocked, applyAdUnlock, showToast]
+  );
+
+  const launchSponsorGate = useCallback(async () => {
+    if (isStreamUnlocked || adGateLoading) return;
+    setAdGateLoading(true);
+    try {
+      const res = await apiCall<{
+        ok?: boolean;
+        bypass?: boolean;
+        enabled?: boolean;
+        nonce?: string;
+        duration_sec?: number;
+        gate_url?: string;
+      }>("start_ad_gate", { platform: "desktop" });
+      if (res.bypass || res.enabled === false) {
+        setAdGateEnabled(false);
+        setShowAdGateModal(false);
+        return;
+      }
+      if (res.duration_sec && res.duration_sec > 0) setAdGateDurationSec(res.duration_sec);
+      if (res.nonce) setPendingAdGateNonce(res.nonce);
+      if (res.gate_url && res.gate_url.startsWith("https://")) {
+        await openExternalUrl(res.gate_url);
+      } else {
+        showToast("Tautan sponsor tidak valid.");
+      }
+    } catch (err: any) {
+      showToast(String(err || "Gagal membuka halaman sponsor."));
+    } finally {
+      setAdGateLoading(false);
+    }
+  }, [isStreamUnlocked, adGateLoading, showToast]);
+
+  // Auto-poll /api/ad-gate/status every 2s while waiting for browser sponsor activation
+  useEffect(() => {
+    if (!pendingAdGateNonce || isStreamUnlocked) return;
+    const iv = window.setInterval(() => {
+      checkPendingAdGateStatus(false);
+    }, 2000);
+    return () => window.clearInterval(iv);
+  }, [pendingAdGateNonce, isStreamUnlocked, checkPendingAdGateStatus]);
+
+  // Auto-show Ad-Unlock modal once when entering Live, active Replay, or MotoGP while locked
+  useEffect(() => {
+    const watching =
+      selectedTab === "LIVE" ||
+      activeReplayTarget !== null ||
+      showMotoGpScreen ||
+      activeMotogpReplayTarget !== null;
+    if (
+      !showLaunchSplash &&
+      watching &&
+      adGateEnabled &&
+      !isStreamUnlocked &&
+      !adGateAutoPromptedRef.current
+    ) {
+      adGateAutoPromptedRef.current = true;
+      setShowAdGateModal(true);
+    }
+  }, [
+    selectedTab,
+    activeReplayTarget,
+    showMotoGpScreen,
+    activeMotogpReplayTarget,
+    showLaunchSplash,
+    adGateEnabled,
+    isStreamUnlocked,
+  ]);
+
+  const adGateCtxValue = useMemo(
+    () => ({
+      enabled: adGateEnabled,
+      unlocked: isStreamUnlocked,
+      durationSec: adGateDurationSec,
+      loading: adGateLoading,
+      hasPendingNonce: Boolean(pendingAdGateNonce),
+      requestOpenModal: () => {
+        if (!isStreamUnlocked) setShowAdGateModal(true);
+      },
+      launchSponsorGate: () => {
+        launchSponsorGate();
+      },
+      recheckStatus: () => {
+        checkPendingAdGateStatus(true);
+      },
+    }),
+    [
+      adGateEnabled,
+      isStreamUnlocked,
+      adGateDurationSec,
+      adGateLoading,
+      pendingAdGateNonce,
+      launchSponsorGate,
+      checkPendingAdGateStatus,
+    ]
+  );
+
   return (
+    <AdGateContext.Provider value={adGateCtxValue}>
     <div
       style={{
         position: "relative",
@@ -2627,6 +2826,14 @@ export const App: React.FC = () => {
         />
       )}
 
+      {/* Monetag 24-Hour Ad-Unlock Popup Modal */}
+      {!showLaunchSplash && isOnline && !isMiniOverlay && (
+        <AdGateUnlockModal
+          open={showAdGateModal}
+          onClose={() => setShowAdGateModal(false)}
+        />
+      )}
+
       {/* Branded IndoF1 + rnd.dev Launch Splash Screen */}
       <LaunchSplashScreen
         statusLabel={splashStatusText}
@@ -2634,6 +2841,7 @@ export const App: React.FC = () => {
         visible={showLaunchSplash}
       />
     </div>
+    </AdGateContext.Provider>
   );
 };
 

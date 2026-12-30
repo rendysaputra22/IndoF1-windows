@@ -448,6 +448,26 @@ fn dispatch_api(
             let path = if force { "/api/motogp/auto?refresh=1" } else { "/api/motogp/auto" };
             parse_raw(core.get_motogp_path(path, if force { 0 } else { 5 }).map_err(|e| e.to_string())?)
         }
+        "get_ad_gate_config" => {
+            let tok = str_p(params, "token");
+            let path = if tok.is_empty() {
+                "/api/ad-gate/config".to_string()
+            } else {
+                format!("/api/ad-gate/config?token={}", url_encode_simple(tok))
+            };
+            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        }
+        "start_ad_gate" => {
+            let plat = str_p(params, "platform");
+            let plat_clean = if plat.is_empty() { "windows" } else { plat };
+            let path = format!("/api/ad-gate/start?platform={}", url_encode_simple(plat_clean));
+            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        }
+        "get_ad_gate_status" => {
+            let nonce = str_p(params, "nonce");
+            let path = format!("/api/ad-gate/status?nonce={}", url_encode_simple(nonce));
+            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        }
         "get_motogp_status" => {
             let force = bool_p(params, "force", false);
             let path = if force { "/api/motogp/status?refresh=1" } else { "/api/motogp/status" };

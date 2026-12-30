@@ -309,6 +309,15 @@ impl IndoF1Core {
         self.get_json(path, ttl_secs)
     }
 
+    pub fn get_ad_gate_path(&self, path: &str) -> Result<RawApiResponse, CoreError> {
+        if !path.starts_with("/api/ad-gate/") {
+            return Err(CoreError::InvalidInput {
+                msg: "Endpoint sponsor tidak valid.".to_string(),
+            });
+        }
+        self.get_json(path, 0)
+    }
+
     pub fn login(&self, identifier: &str, password: &str) -> Result<RawApiResponse, CoreError> {
         self.ensure_csrf()?;
         let res = self.post_json(
