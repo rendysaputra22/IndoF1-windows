@@ -116,7 +116,7 @@ export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Desktop Auto-Update state (/api/desktop/version?platform=windows)
-  const [appVersionName, setAppVersionName] = useState("1.1.3");
+  const [appVersionName, setAppVersionName] = useState("1.1.4");
   const [updateState, setUpdateState] = useState<AppUpdateUiState>({ kind: "idle" });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const dismissedUpdateCodeRef = useRef<number>(0);

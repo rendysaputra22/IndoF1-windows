@@ -198,10 +198,6 @@ export const AdGateUnlockModal: React.FC<{
           Untuk menjaga server streaming tetap gratis, kunjungi halaman sponsor 1 kali di browser. Setelah tombol aktifkan ditekan, seluruh Live Stream dan Replay F1 serta MotoGP terbuka otomatis selama {hrs} jam.
         </div>
 
-        <div style={{ fontSize: 12, fontWeight: 600, color: "#C8AC78" }}>
-          Akun VIP dan Admin bebas iklan otomatis.
-        </div>
-
         {adGate.hasPendingNonce && (
           <div
             style={{
