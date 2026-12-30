@@ -33,6 +33,16 @@ import {
   parseHexColor,
 } from "../lib/types";
 import { HlsVideoPlayer } from "../components/HlsVideoPlayer";
+import { ReplayHistoryStrip } from "../components/ReplayHistoryStrip";
+import {
+  ReplayHistoryEntry,
+  clearReplayHistoryEntries,
+  getResumeSecondsForReplay,
+  loadReplayHistory,
+  removeReplayHistoryEntry,
+  replayProgressFraction,
+  upsertReplayHistoryEntry,
+} from "../lib/history";
 import {
   GlassSecondaryButton,
   PrimaryActionButton,
@@ -162,13 +172,42 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
   const [replaySearch, setReplaySearch] = useState("");
   const [fsSidebarOpen, setFsSidebarOpen] = useState(true);
   const [fsSidebarTab, setFsSidebarTab] = useState<"CHAT" | "TIMING">("CHAT");
+  const [historyEntries, setHistoryEntries] = useState<ReplayHistoryEntry[]>(() => loadReplayHistory());
+  const motoGpHistory = useMemo(
+    () => historyEntries.filter((e) => e.sport === "motogp"),
+    [historyEntries]
+  );
 
   // Dedicated Replay Watch view when user clicks a MotoGP Replay round
   if (activeReplayTarget) {
     const repStreamPath = activeReplayDetail?.proxy_url?.trim() || activeReplayDetail?.stream || "";
     const repUrl = repStreamPath ? resolveUrl(repStreamPath) : "";
     const repTitle = activeReplayDetail?.title || activeReplayTarget.title || "MotoGP Replay";
+    const repSub = `MotoGP ${activeReplayTarget.year} · R${activeReplayTarget.round} · ${activeReplayTarget.session.replace(/_/g, " ").toUpperCase()}`;
     const repNeedsLogin = !user && repUrl.includes("/proxy");
+    const resumeSec = getResumeSecondsForReplay(
+      motoGpHistory,
+      "motogp",
+      activeReplayTarget.year,
+      activeReplayTarget.round,
+      activeReplayTarget.session
+    );
+    const saveProgress = (pos: number, dur: number) => {
+      setHistoryEntries((prev) =>
+        upsertReplayHistoryEntry(prev, {
+          sport: "motogp",
+          year: activeReplayTarget.year,
+          round: activeReplayTarget.round,
+          session: activeReplayTarget.session,
+          player: activeReplayTarget.player,
+          title: repTitle,
+          subtitle: repSub,
+          image: "",
+          positionSec: pos,
+          durationSec: dur,
+        })
+      );
+    };
 
     if ((isFullscreen || isMiniOverlay) && repUrl) {
       return (
@@ -181,6 +220,8 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             isFullscreen={isFullscreen}
             isMiniOverlay={isMiniOverlay}
             showQualitySelector={!isMiniOverlay}
+            seekInitialSeconds={resumeSec}
+            onProgressSample={saveProgress}
             onRequestMiniOverlay={onRequestMiniOverlay}
             onExitMiniOverlay={onExitMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
@@ -252,6 +293,8 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             isSimulcast={false}
             isFullscreen={false}
             showQualitySelector={true}
+            seekInitialSeconds={resumeSec}
+            onProgressSample={saveProgress}
             onRequestMiniOverlay={onRequestMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
           />
@@ -870,6 +913,18 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             />
           </div>
 
+          <ReplayHistoryStrip
+            title="Lanjutkan Menonton MotoGP"
+            entries={motoGpHistory}
+            onResume={(entry) =>
+              onOpenReplay(entry.year, entry.round, entry.session, entry.player, entry.title)
+            }
+            onRemove={(key) => setHistoryEntries((prev) => removeReplayHistoryEntry(prev, key))}
+            onClearAll={() =>
+              setHistoryEntries((prev) => clearReplayHistoryEntries(prev, "motogp"))
+            }
+          />
+
           {motogpReplaysLoading && motogpReplays.length === 0 ? (
             <StateFeedbackBox loading loadingLabel={`Memuat arsip replay MotoGP ${selectedMotoGpReplayYear}...`} />
           ) : motogpReplaysError && motogpReplays.length === 0 ? (
@@ -881,14 +936,21 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
               emptyDetail="Coba kata kunci lain atau pilih musim berbeda."
             />
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 10 }}>
-              {filteredReplays.map((item) => (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))", gap: 10 }}>
+              {filteredReplays.map((item) => {
+                const hit = motoGpHistory.find((h) => h.year === item.year && h.round === item.round);
+                const watchedPct = Math.round(replayProgressFraction(hit) * 100);
+                return (
                 <button
                   key={`${item.year}_${item.round}`}
                   type="button"
-                  onClick={() => onOpenReplay(item.year, item.round, item.session, 1, item.name)}
+                  onClick={() =>
+                    onOpenReplay(item.year, item.round, hit?.session || item.session, 1, item.name)
+                  }
                   className="tactile"
                   style={{
+                    position: "relative",
+                    overflow: "hidden",
                     borderRadius: 12,
                     background: "#101216",
                     border: "1px solid rgba(255,255,255,0.08)",
@@ -900,6 +962,26 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
                     textAlign: "left",
                   }}
                 >
+                  {watchedPct > 1 && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 3,
+                        background: "rgba(255,255,255,0.14)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(3, watchedPct)}%`,
+                          height: "100%",
+                          background: "#E10600",
+                        }}
+                      />
+                    </div>
+                  )}
                   <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <span
@@ -945,7 +1027,8 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
                     <Play size={18} color="#FFF" fill="#FFF" />
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

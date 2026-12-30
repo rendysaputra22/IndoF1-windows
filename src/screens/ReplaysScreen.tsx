@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Play, Search } from "lucide-react";
 import { proxyMediaUrl, resolveUrl } from "../lib/api";
+import {
+  ReplayHistoryEntry,
+  clearReplayHistoryEntries,
+  getResumeSecondsForReplay,
+  loadReplayHistory,
+  removeReplayHistoryEntry,
+  replayProgressFraction,
+  upsertReplayHistoryEntry,
+} from "../lib/history";
 import {
   ActiveReplayTarget,
   ReplayDetail,
@@ -10,6 +19,7 @@ import {
   normalizeSessionOption,
 } from "../lib/types";
 import { HlsVideoPlayer } from "../components/HlsVideoPlayer";
+import { ReplayHistoryStrip } from "../components/ReplayHistoryStrip";
 import {
   GlassSecondaryButton,
   LiquidGlassSurface,
@@ -71,6 +81,42 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [historyEntries, setHistoryEntries] = useState<ReplayHistoryEntry[]>(() => loadReplayHistory());
+
+  const f1History = useMemo(
+    () => historyEntries.filter((e) => e.sport === "f1"),
+    [historyEntries]
+  );
+
+  const handleRecordProgress = useCallback(
+    (
+      year: number,
+      round: number,
+      session: string,
+      player: number,
+      title: string,
+      subtitle: string,
+      image: string,
+      posSec: number,
+      durSec: number
+    ) => {
+      setHistoryEntries((prev) =>
+        upsertReplayHistoryEntry(prev, {
+          sport: "f1",
+          year,
+          round,
+          session,
+          player,
+          title,
+          subtitle,
+          image,
+          positionSec: posSec,
+          durationSec: durSec,
+        })
+      );
+    },
+    []
+  );
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -105,18 +151,43 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
     const streamUrl = detail?.direct?.proxy_url?.trim()
       ? resolveUrl(detail.direct.proxy_url)
       : detail?.direct?.url?.trim() || detail?.direct?.mp4 || "";
+    const replayTitle = detail?.name || activeReplayTarget.title;
+    const replaySub = `${activeReplayTarget.year} · Round ${activeReplayTarget.round} · ${activeReplayTarget.session.replace(/_/g, " ").toUpperCase()}`;
+    const roundImg =
+      replays.find((r) => r.year === activeReplayTarget.year && r.round === activeReplayTarget.round)?.image || "";
+    const resumeSec = getResumeSecondsForReplay(
+      f1History,
+      "f1",
+      activeReplayTarget.year,
+      activeReplayTarget.round,
+      activeReplayTarget.session
+    );
 
     if ((isFullscreen || isMiniOverlay) && streamUrl) {
       return (
         <div style={{ width: "100vw", height: "100vh", background: "#000" }}>
           <HlsVideoPlayer
             streamUrl={streamUrl}
-            title={detail?.name || activeReplayTarget.title}
+            title={replayTitle}
             isLive={false}
             isSimulcast={false}
             isFullscreen={isFullscreen}
             isMiniOverlay={isMiniOverlay}
             showQualitySelector={!isMiniOverlay}
+            seekInitialSeconds={resumeSec}
+            onProgressSample={(pos, dur) =>
+              handleRecordProgress(
+                activeReplayTarget.year,
+                activeReplayTarget.round,
+                activeReplayTarget.session,
+                activeReplayTarget.player,
+                replayTitle,
+                replaySub,
+                roundImg,
+                pos,
+                dur
+              )
+            }
             onRequestMiniOverlay={onRequestMiniOverlay}
             onExitMiniOverlay={onExitMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
@@ -167,11 +238,25 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
         ) : (
           <HlsVideoPlayer
             streamUrl={streamUrl}
-            title={`${detail?.name || activeReplayTarget.title} · ${activeReplayTarget.session.toUpperCase()}`}
+            title={`${replayTitle} · ${activeReplayTarget.session.toUpperCase()}`}
             isLive={false}
             isSimulcast={false}
             isFullscreen={false}
             showQualitySelector={true}
+            seekInitialSeconds={resumeSec}
+            onProgressSample={(pos, dur) =>
+              handleRecordProgress(
+                activeReplayTarget.year,
+                activeReplayTarget.round,
+                activeReplayTarget.session,
+                activeReplayTarget.player,
+                replayTitle,
+                replaySub,
+                roundImg,
+                pos,
+                dur
+              )
+            }
             onRequestMiniOverlay={onRequestMiniOverlay}
             onToggleFullscreen={onToggleFullscreen}
           />
@@ -275,6 +360,17 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
         </div>
       </div>
 
+      {/* Watch History Strip */}
+      <ReplayHistoryStrip
+        title="Lanjutkan Menonton F1"
+        entries={f1History}
+        onResume={(entry) =>
+          onOpenReplay(entry.year, entry.round, entry.session, entry.player, entry.title)
+        }
+        onRemove={(key) => setHistoryEntries((prev) => removeReplayHistoryEntry(prev, key))}
+        onClearAll={() => setHistoryEntries((prev) => clearReplayHistoryEntries(prev, "f1"))}
+      />
+
       {/* Filters */}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div className="h-scroll" style={{ gap: 8 }}>
@@ -361,6 +457,8 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
         <div className="desktop-replays-grid">
           {filtered.map((round) => {
             const imgUrl = round.image ? proxyMediaUrl(round.image) : "";
+            const historyHit = f1History.find((h) => h.year === round.year && h.round === round.round);
+            const watchedPct = Math.round(replayProgressFraction(historyHit) * 100);
             return (
               <div
                 key={`${round.year}_${round.round}_${round.name}`}
@@ -368,7 +466,7 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
                   onOpenReplay(
                     round.year,
                     round.round,
-                    round.session || "race",
+                    historyHit?.session || round.session || "race",
                     1,
                     round.name
                   )
@@ -478,6 +576,26 @@ export const ReplaysScreen: React.FC<ReplaysScreenProps> = ({
                       <Play size={22} color="#fff" fill="#fff" />
                     </div>
                   </div>
+                  {watchedPct > 1 && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 3.5,
+                        background: "rgba(255,255,255,0.22)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(3, watchedPct)}%`,
+                          height: "100%",
+                          background: "#E10600",
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {round.sessions && round.sessions.length > 0 && (

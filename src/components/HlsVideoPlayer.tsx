@@ -46,6 +46,7 @@ interface HlsVideoPlayerProps {
   onExitMiniOverlay?: (pause?: boolean) => void;
   onToggleFullscreen: () => void;
   onPositionSeconds?: (sec: number) => void;
+  onProgressSample?: (posSec: number, durSec: number) => void;
   onRetry?: () => void;
   seekInitialSeconds?: number | null;
   simulcastSyncTargetProvider?: () => number | null;
@@ -74,11 +75,13 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   onExitMiniOverlay,
   onToggleFullscreen,
   onPositionSeconds,
+  onProgressSample,
   onRetry,
   seekInitialSeconds = null,
   simulcastSyncTargetProvider,
   videoRefExternal,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -86,6 +89,20 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   syncProviderRef.current = simulcastSyncTargetProvider;
   const onPosRef = useRef(onPositionSeconds);
   onPosRef.current = onPositionSeconds;
+  const onProgressRef = useRef(onProgressSample);
+  onProgressRef.current = onProgressSample;
+  const [isCompactHud, setIsCompactHud] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width ?? 600;
+      setIsCompactHud(w < 500);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const [controlsVisible, setControlsVisible] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -288,6 +305,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     video.addEventListener("error", onError);
 
     let syncCounter = 0;
+    let historyTick = 0;
     const interval = window.setInterval(() => {
       const pos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
       const dur = Number.isFinite(video.duration) ? video.duration : 0;
@@ -295,6 +313,14 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       setDurationSec(dur);
       setIsPlaying(!video.paused && !video.ended);
       onPosRef.current?.(pos);
+
+      if (!isLive && !isSimulcast && !video.paused && pos >= 3 && onProgressRef.current) {
+        historyTick += 1;
+        if (historyTick >= 10) {
+          historyTick = 0;
+          onProgressRef.current(pos, dur);
+        }
+      }
 
       if (isSimulcast && dur > 0 && video.readyState >= 2) {
         syncCounter++;
@@ -312,6 +338,11 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     }, 500);
 
     return () => {
+      if (!isLive && !isSimulcast && onProgressRef.current) {
+        const pos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const dur = Number.isFinite(video.duration) ? video.duration : 0;
+        if (pos >= 3) onProgressRef.current(pos, dur);
+      }
       window.clearInterval(interval);
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
@@ -381,6 +412,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
           position: "relative",
           width: "100%",
           aspectRatio: "16 / 9",
+          maxHeight: "min(62dvh, 580px)",
           borderRadius: 12,
           background: "#000000",
           border: "1px solid rgba(255,255,255,0.10)",
@@ -389,6 +421,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
 
   return (
     <div
+      ref={containerRef}
       style={containerStyle}
       onClick={() => {
         if (qualityMenuOpen) {
@@ -752,29 +785,51 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                gap: 8,
+                gap: isCompactHud ? 6 : 8,
+                minWidth: 0,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: isCompactHud ? 6 : 8,
+                  minWidth: 0,
+                  flex: "1 1 auto",
+                  overflow: "hidden",
+                }}
+              >
                 <TelemetryEqualizerBars active={isPlaying && !isMuted} />
                 <span
                   className="font-mono-tech"
                   style={{
-                    fontSize: 11,
+                    fontSize: isCompactHud ? 10 : 11,
                     fontWeight: 600,
                     color: "rgba(255,255,255,0.92)",
-                    letterSpacing: "0.7px",
+                    letterSpacing: "0.5px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
                   {isLive
                     ? "LIVE"
                     : isSimulcast
-                      ? `SYNC · ${formatSeconds(positionSec)} / ${formatSeconds(durationSec)}`
+                      ? isCompactHud
+                        ? `SYNC ${formatSeconds(positionSec)}`
+                        : `SYNC · ${formatSeconds(positionSec)} / ${formatSeconds(durationSec)}`
                       : `${formatSeconds(positionSec)} / ${formatSeconds(durationSec)}`}
                 </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: isCompactHud ? 4 : 6,
+                  flexShrink: 0,
+                }}
+              >
                 {showQualitySelector && (qualities.length > 1 || activeVideoHeight !== null) && (
                   <button
                     type="button"
@@ -784,24 +839,27 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                     }}
                     className="tactile font-mono-tech"
                     style={{
-                      minHeight: 34,
+                      minHeight: isCompactHud ? 30 : 34,
                       borderRadius: 6,
                       background: qualityMenuOpen ? "#E10600" : "rgba(255,255,255,0.14)",
                       color: "#FFFFFF",
-                      padding: "4px 8px",
+                      padding: isCompactHud ? "3px 6px" : "4px 8px",
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 4,
                       fontSize: 10,
                       fontWeight: 700,
+                      flexShrink: 0,
                     }}
                   >
-                    <SlidersHorizontal size={13} />
+                    {!isCompactHud && <SlidersHorizontal size={13} />}
                     <span>
                       {selectedHeight
                         ? `${selectedHeight}p`
                         : activeVideoHeight
-                          ? `AUTO ${activeVideoHeight}p`
+                          ? isCompactHud
+                            ? `${activeVideoHeight}p`
+                            : `AUTO ${activeVideoHeight}p`
                           : "AUTO"}
                     </span>
                   </button>
