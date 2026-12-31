@@ -242,7 +242,7 @@ export const VipNobarPanel: React.FC<VipNobarPanelProps> = ({
           <PrimaryActionButton
             text={loading ? "Membuat Room..." : "Buat Room Nobar Baru"}
             fullWidth
-            disabled={loading}
+            enabled={!loading}
             onClick={handleCreate}
           />
           <div style={{ height: 1, background: "rgba(255,255,255,0.08)" }} />
