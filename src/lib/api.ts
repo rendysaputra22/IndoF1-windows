@@ -118,6 +118,18 @@ export async function startWindowDrag(): Promise<void> {
   await invoke("start_window_drag");
 }
 
+export async function minimizeWindow(): Promise<void> {
+  await invoke("window_minimize");
+}
+
+export async function toggleMaximizeWindow(): Promise<void> {
+  await invoke("window_toggle_maximize");
+}
+
+export async function closeAppWindow(): Promise<void> {
+  await invoke("window_close_app");
+}
+
 export async function checkWindowsUpdate(): Promise<WindowsUpdateInfo> {
   return await invoke<WindowsUpdateInfo>("check_windows_update");
 }

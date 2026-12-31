@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::core::{IndoF1Core, APP_CLIENT_HEADER};
 
-pub const CURRENT_VERSION_CODE: i32 = 6;
+pub const CURRENT_VERSION_CODE: i32 = 7;
 pub const CURRENT_VERSION_NAME: &str = env!("CARGO_PKG_VERSION");
 const MAX_INSTALLER_BYTES: u64 = 150 * 1024 * 1024; // 150 MB safety cap
 
@@ -310,7 +310,7 @@ pub fn parse_update_info_json(
             && is_semver_newer(&latest_version, CURRENT_VERSION_NAME));
 
     let has_update = ok && available && safe_url && newer;
-    let mandatory = has_update && (force_update || CURRENT_VERSION_CODE < min_supported_version_code);
+    let mandatory = has_update;
 
     Ok(WindowsUpdateInfo {
         ok,

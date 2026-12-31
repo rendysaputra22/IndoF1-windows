@@ -31,10 +31,12 @@ import {
 } from "../components/LiquidGlass";
 import {
   CircuitTelemetryCanvas,
-  RaceControlStrip,
   TeamRadioListCard,
   TimingTowerList,
 } from "../components/TelemetryMap";
+import { F1PitWallPanel } from "../components/F1PitWallPanel";
+import { VipHudBadgeButton, VipLiveTrackingOverlay } from "../components/VipLiveTrackingOverlay";
+import { VipNobarPanel } from "../components/VipNobarPanel";
 
 interface LiveScreenProps {
   user: UserProfile | null;
@@ -65,6 +67,7 @@ interface LiveScreenProps {
   onOpenReplays: () => void;
   onPlaybackPosition: (sec: number) => void;
   onTranscribeRadio: (item: TeamRadioItem) => void;
+  onToast: (msg: string) => void;
 }
 
 export const LiveScreen: React.FC<LiveScreenProps> = ({
@@ -96,15 +99,19 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
   onOpenReplays,
   onPlaybackPosition,
   onTranscribeRadio,
+  onToast,
 }) => {
   const [subTab, setSubTab] = useState(0);
   const [landscapeSidebarOpen, setLandscapeSidebarOpen] = useState(true);
   const [landscapeSidebarTab, setLandscapeSidebarTab] = useState(0);
   const [showOnboardComingSoon, setShowOnboardComingSoon] = useState(false);
+  const [showVipHud, setShowVipHud] = useState(false);
+  const [syncAdjustSec, setSyncAdjustSec] = useState(0);
   const [chatDraft, setChatDraft] = useState("");
   const [playbackPos, setPlaybackPos] = useState(0);
   const [playingRadioKey, setPlayingRadioKey] = useState<string | null>(null);
   const [incomingRadioAlert, setIncomingRadioAlert] = useState<TeamRadioItem | null>(null);
+  const isVipUser = Boolean(user?.is_premium || user?.is_admin);
 
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const radioAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -301,6 +308,22 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
             seekInitialSeconds={isSimulcast ? simulcastSyncTargetProvider() : null}
             simulcastSyncTargetProvider={isSimulcast ? simulcastSyncTargetProvider : undefined}
             videoRefExternal={videoElRef}
+            extraHudControls={
+              <VipHudBadgeButton active={showVipHud} onClick={() => setShowVipHud((v) => !v)} />
+            }
+            overlayChildren={
+              <VipLiveTrackingOverlay
+                visible={showVipHud}
+                isVip={isVipUser}
+                session={trackingSession}
+                windowData={trackingWindow}
+                playbackOffsetSec={effectiveTrackPosSec}
+                liveVideoSecProvider={liveVideoPosProvider}
+                syncAdjustSec={syncAdjustSec}
+                onSyncAdjustChange={setSyncAdjustSec}
+                onClose={() => setShowVipHud(false)}
+              />
+            }
           />
         </div>
 
@@ -567,6 +590,22 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
           seekInitialSeconds={isSimulcast ? simulcastSyncTargetProvider() : null}
           simulcastSyncTargetProvider={isSimulcast ? simulcastSyncTargetProvider : undefined}
           videoRefExternal={videoElRef}
+          extraHudControls={
+            <VipHudBadgeButton active={showVipHud} onClick={() => setShowVipHud((v) => !v)} />
+          }
+          overlayChildren={
+            <VipLiveTrackingOverlay
+              visible={showVipHud}
+              isVip={isVipUser}
+              session={trackingSession}
+              windowData={trackingWindow}
+              playbackOffsetSec={effectiveTrackPosSec}
+              liveVideoSecProvider={liveVideoPosProvider}
+              syncAdjustSec={syncAdjustSec}
+              onSyncAdjustChange={setSyncAdjustSec}
+              onClose={() => setShowVipHud(false)}
+            />
+          }
         />
       )}
 
@@ -777,7 +816,7 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
         }}
       >
         <GlassSegmentTabBar
-          tabs={["Live Chat", "Track Radar", "Team Radio"]}
+          tabs={["Live Chat", "Track Radar", "Team Radio", "Nobar VIP"]}
           selectedIndex={subTab}
           onSelect={setSubTab}
         />
@@ -863,17 +902,13 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
                 onRetry={onRefreshBroadcast}
               />
             ) : (
-              <>
-                <CircuitTelemetryCanvas
-                  session={trackingSession}
-                  windowData={trackingWindow}
-                  playbackOffsetSec={effectiveTrackPosSec}
-                  liveVideoSecProvider={liveVideoPosProvider}
-                  compact
-                />
-                <RaceControlStrip events={trackingWindow?.race_control || []} />
-                <TimingTowerList leaderboard={trackingWindow?.leaderboard || []} compact />
-              </>
+              <F1PitWallPanel
+                session={trackingSession}
+                windowData={trackingWindow}
+                playbackOffsetSec={effectiveTrackPosSec}
+                liveVideoSecProvider={liveVideoPosProvider}
+                compact
+              />
             )}
           </div>
         )}
@@ -887,6 +922,23 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
               onPlayAudio={playRadioClip}
               onTranscribe={onTranscribeRadio}
               compact
+            />
+          </div>
+        )}
+
+        {subTab === 3 && (
+          <div className="scroll-area" style={{ maxHeight: "calc(100vh - 190px)", paddingRight: 2 }}>
+            <VipNobarPanel
+              user={user}
+              sport="f1"
+              currentPositionSec={effectiveTrackPosSec}
+              onSyncSeek={(sec) => {
+                if (videoElRef.current && Number.isFinite(sec)) {
+                  videoElRef.current.currentTime = sec;
+                }
+              }}
+              onRequireLogin={onRequireLogin}
+              onToast={onToast}
             />
           </div>
         )}

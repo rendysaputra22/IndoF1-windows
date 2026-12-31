@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewWindow};
 
 use crate::core::{IndoF1Core, DEFAULT_BASE_URL};
 use crate::deep_link::OAuthDeepLinkPayload;
@@ -448,33 +448,132 @@ fn dispatch_api(
             let path = if force { "/api/motogp/auto?refresh=1" } else { "/api/motogp/auto" };
             parse_raw(core.get_motogp_path(path, if force { 0 } else { 5 }).map_err(|e| e.to_string())?)
         }
-        "get_ad_gate_config" => {
-            let tok = str_p(params, "token");
-            let path = if tok.is_empty() {
-                "/api/ad-gate/config".to_string()
-            } else {
-                format!("/api/ad-gate/config?token={}", url_encode_simple(tok))
-            };
-            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        "get_f1_sectors" => {
+            let sk = str_p(params, "session_key");
+            let lap = i64_p(params, "lap", 0);
+            let mut path = format!("/api/f1/timing/sectors?session_key={}", url_encode_simple(sk));
+            if lap > 0 {
+                path.push_str(&format!("&lap={lap}"));
+            }
+            parse_raw(core.get_f1_timing_path(&path, 5).map_err(|e| e.to_string())?)
         }
-        "start_ad_gate" => {
-            let plat = str_p(params, "platform");
-            let plat_clean = if plat.is_empty() { "windows" } else { plat };
-            let path = format!("/api/ad-gate/start?platform={}", url_encode_simple(plat_clean));
-            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        "get_f1_tyres" => {
+            let sk = str_p(params, "session_key");
+            let lap = i64_p(params, "lap", 0);
+            let mut path = format!("/api/f1/timing/tyres?session_key={}", url_encode_simple(sk));
+            if lap > 0 {
+                path.push_str(&format!("&lap={lap}"));
+            }
+            parse_raw(core.get_f1_timing_path(&path, 5).map_err(|e| e.to_string())?)
         }
-        "get_ad_gate_status" => {
-            let nonce = str_p(params, "nonce");
-            let path = format!("/api/ad-gate/status?nonce={}", url_encode_simple(nonce));
-            parse_raw(core.get_ad_gate_path(&path).map_err(|e| e.to_string())?)
+        "get_f1_telemetry" => {
+            let sk = str_p(params, "session_key");
+            let drv = str_p(params, "driver");
+            let lap = i64_p(params, "lap", 0);
+            let mut path = format!(
+                "/api/f1/timing/telemetry?session_key={}&driver={}",
+                url_encode_simple(sk),
+                url_encode_simple(drv)
+            );
+            if lap > 0 {
+                path.push_str(&format!("&lap={lap}"));
+            }
+            parse_raw(core.get_f1_timing_path(&path, 15).map_err(|e| e.to_string())?)
+        }
+        "get_f1_live_standings" => {
+            let sk = str_p(params, "session_key");
+            let year = i64_p(params, "year", 2026);
+            let lap = i64_p(params, "lap", 0);
+            let mut path = format!(
+                "/api/f1/timing/standings?session_key={}&year={year}",
+                url_encode_simple(sk)
+            );
+            if lap > 0 {
+                path.push_str(&format!("&lap={lap}"));
+            }
+            parse_raw(core.get_f1_timing_path(&path, 10).map_err(|e| e.to_string())?)
+        }
+        "get_f1_race_control" => {
+            let sk = str_p(params, "session_key");
+            let path = format!("/api/f1/timing/race-control?session_key={}", url_encode_simple(sk));
+            parse_raw(core.get_f1_timing_path(&path, 5).map_err(|e| e.to_string())?)
+        }
+        "get_f1_qualifying" => {
+            let sk = str_p(params, "session_key");
+            let path = format!("/api/f1/timing/qualifying?session_key={}", url_encode_simple(sk));
+            parse_raw(core.get_f1_timing_path(&path, 10).map_err(|e| e.to_string())?)
+        }
+        "get_f1_practice" => {
+            let sk = str_p(params, "session_key");
+            let path = format!("/api/f1/timing/practice?session_key={}", url_encode_simple(sk));
+            parse_raw(core.get_f1_timing_path(&path, 10).map_err(|e| e.to_string())?)
         }
         "get_motogp_status" => {
             let force = bool_p(params, "force", false);
             let path = if force { "/api/motogp/status?refresh=1" } else { "/api/motogp/status" };
             parse_raw(core.get_motogp_path(path, if force { 0 } else { 5 }).map_err(|e| e.to_string())?)
         }
-        "get_motogp_live_timing" => parse_raw(
-            core.get_motogp_path("/api/motogp/live-timing", 0)
+        "get_motogp_live_timing" => {
+            let offset = f64_p(params, "offset", 0.0);
+            let dur = f64_p(params, "duration", 0.0);
+            let mode = str_p(params, "mode");
+            let mut qs: Vec<String> = Vec::new();
+            if offset > 0.0 {
+                qs.push(format!("offset={offset:.1}"));
+            }
+            if dur > 0.0 {
+                qs.push(format!("duration={dur:.1}"));
+            }
+            if !mode.is_empty() {
+                qs.push(format!("mode={}", url_encode_simple(mode)));
+            }
+            let path = if qs.is_empty() {
+                "/api/motogp/live-timing".to_string()
+            } else {
+                format!("/api/motogp/live-timing?{}", qs.join("&"))
+            };
+            parse_raw(core.get_motogp_path(&path, 0).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_next_race" => parse_raw(
+            core.get_motogp_path("/api/motogp/next-race", 120)
+                .map_err(|e| e.to_string())?,
+        ),
+        "get_motogp_predictions" => {
+            let cat = str_p(params, "category");
+            let cat_clean = if cat.is_empty() { "MotoGP" } else { cat };
+            let path = format!("/api/motogp/predictions?category={}", url_encode_simple(cat_clean));
+            parse_raw(core.get_motogp_path(&path, 120).map_err(|e| e.to_string())?)
+        }
+        "get_motogp_history" => {
+            let cat = str_p(params, "category");
+            let cat_clean = if cat.is_empty() { "MotoGP" } else { cat };
+            let path = format!("/api/motogp/history?category={}", url_encode_simple(cat_clean));
+            parse_raw(core.get_motogp_path(&path, 300).map_err(|e| e.to_string())?)
+        }
+        "nobar_create" => parse_raw(
+            core.post_nobar_path("/api/nobar/create", params)
+                .map_err(|e| e.to_string())?,
+        ),
+        "nobar_join" => parse_raw(
+            core.post_nobar_path("/api/nobar/join", params)
+                .map_err(|e| e.to_string())?,
+        ),
+        "nobar_state" => {
+            let code = str_p(params, "code");
+            let after_id = i64_p(params, "after_id", 0);
+            let path = format!("/api/nobar/state?code={}&after_id={after_id}", url_encode_simple(code));
+            parse_raw(core.get_nobar_path(&path).map_err(|e| e.to_string())?)
+        }
+        "nobar_sync" => parse_raw(
+            core.post_nobar_path("/api/nobar/sync", params)
+                .map_err(|e| e.to_string())?,
+        ),
+        "nobar_chat" => parse_raw(
+            core.post_nobar_path("/api/nobar/chat", params)
+                .map_err(|e| e.to_string())?,
+        ),
+        "nobar_leave" => parse_raw(
+            core.post_nobar_path("/api/nobar/leave", params)
                 .map_err(|e| e.to_string())?,
         ),
         "get_motogp_calendar" => {
@@ -649,6 +748,29 @@ fn start_window_drag(window: WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn window_minimize(window: WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: WebviewWindow) -> Result<(), String> {
+    if window.is_fullscreen().unwrap_or(false) {
+        let _ = window.set_fullscreen(false);
+    }
+    if window.is_maximized().unwrap_or(false) {
+        window.unmaximize().map_err(|e| e.to_string())
+    } else {
+        window.maximize().map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn window_close_app(app: AppHandle) {
+    deep_link::clear_ipc_endpoint_if_self();
+    app.exit(0);
+}
+
 fn main() {
     // 1. Check if launched via `indof1://...` deep link (e.g. Google OAuth redirect).
     //    If an existing IndoF1 window is running, forward the callback via local IPC and exit immediately.
@@ -755,18 +877,24 @@ fn main() {
                 }
             }
 
-            // Ensure main window fits comfortably inside smaller laptop screens (e.g. 1366x768 or 150% DPI scaling)
-            // so the native titlebar (minimize/maximize/close) is never pushed off-screen.
+            // Ensure main window ALWAYS starts windowed (never fullscreen) with visible native titlebar
+            // and fits comfortably inside smaller laptop screens (e.g. 1366x768 or 150% DPI scaling).
             if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_fullscreen(false);
+                let _ = win.unmaximize();
+                let _ = win.set_always_on_top(false);
                 let _ = win.set_decorations(true);
+                let _ = win.set_resizable(true);
                 if let Ok(Some(mon)) = win.current_monitor() {
                     let scale = mon.scale_factor().max(1.0);
                     let mon_w = (mon.size().width as f64) / scale;
                     let mon_h = (mon.size().height as f64) / scale;
-                    let safe_w = (mon_w - 48.0).clamp(820.0, 1100.0);
-                    let safe_h = (mon_h - 88.0).clamp(540.0, 660.0);
+                    let safe_w = (mon_w * 0.84).clamp(720.0, 1080.0);
+                    let safe_h = (mon_h * 0.80).clamp(480.0, 640.0);
+                    let pos_x = ((mon_w - safe_w) / 2.0).max(20.0);
+                    let pos_y = ((mon_h - safe_h) / 2.0).max(28.0);
                     let _ = win.set_size(Size::Logical(LogicalSize::new(safe_w, safe_h)));
-                    let _ = win.center();
+                    let _ = win.set_position(Position::Logical(LogicalPosition::new(pos_x, pos_y)));
                 }
             }
 
@@ -785,10 +913,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            tauri::WindowEvent::CloseRequested { api, .. } => {
+            tauri::WindowEvent::CloseRequested { .. } => {
                 if window.label() == "main" {
-                    api.prevent_close();
-                    let _ = window.hide();
+                    deep_link::clear_ipc_endpoint_if_self();
+                    window.app_handle().exit(0);
                 }
             }
             tauri::WindowEvent::Destroyed => {
@@ -809,6 +937,9 @@ fn main() {
             set_mini_overlay_mode,
             resize_mini_overlay,
             start_window_drag,
+            window_minimize,
+            window_toggle_maximize,
+            window_close_app,
         ])
         .run(tauri::generate_context!())
         .expect("Error while running IndoF1 Desktop");

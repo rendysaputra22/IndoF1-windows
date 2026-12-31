@@ -309,13 +309,32 @@ impl IndoF1Core {
         self.get_json(path, ttl_secs)
     }
 
-    pub fn get_ad_gate_path(&self, path: &str) -> Result<RawApiResponse, CoreError> {
-        if !path.starts_with("/api/ad-gate/") {
+    pub fn get_f1_timing_path(&self, path: &str, ttl_secs: u64) -> Result<RawApiResponse, CoreError> {
+        if !path.starts_with("/api/f1/timing/") {
             return Err(CoreError::InvalidInput {
-                msg: "Endpoint sponsor tidak valid.".to_string(),
+                msg: "Endpoint F1 Live Timing tidak valid.".to_string(),
+            });
+        }
+        self.get_json(path, ttl_secs)
+    }
+
+    pub fn get_nobar_path(&self, path: &str) -> Result<RawApiResponse, CoreError> {
+        if !path.starts_with("/api/nobar/") {
+            return Err(CoreError::InvalidInput {
+                msg: "Endpoint Nobar tidak valid.".to_string(),
             });
         }
         self.get_json(path, 0)
+    }
+
+    pub fn post_nobar_path(&self, path: &str, body: &Value) -> Result<RawApiResponse, CoreError> {
+        if !path.starts_with("/api/nobar/") {
+            return Err(CoreError::InvalidInput {
+                msg: "Endpoint Nobar tidak valid.".to_string(),
+            });
+        }
+        self.ensure_csrf()?;
+        self.post_json(path, body)
     }
 
     pub fn login(&self, identifier: &str, password: &str) -> Result<RawApiResponse, CoreError> {

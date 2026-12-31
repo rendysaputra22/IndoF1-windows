@@ -3,6 +3,7 @@ import { AudioLines, Languages, Play, Volume2 } from "lucide-react";
 import {
   LeaderboardEntry,
   RaceControlEntry,
+  SafetyCarPosition,
   TeamRadioItem,
   TrackingSessionResponse,
   TrackingWindowResponse,
@@ -13,12 +14,15 @@ import { SolidTelemetryCard, TelemetryEqualizerBars } from "./LiquidGlass";
 function interpolateDriversAtOffset(
   windowData: TrackingWindowResponse | null,
   offsetSec: number
-): Record<string, number[]> {
+): { drivers: Record<string, number[]>; safetyCar: SafetyCarPosition | null } {
   const frames = windowData?.frames || [];
-  if (frames.length === 0) return {};
-  if (frames.length === 1 || offsetSec <= frames[0].offset) return frames[0].drivers || {};
+  if (frames.length === 0) return { drivers: {}, safetyCar: null };
+  if (frames.length === 1 || offsetSec <= frames[0].offset) {
+    return { drivers: frames[0].drivers || {}, safetyCar: frames[0].safety_car || null };
+  }
   if (offsetSec >= frames[frames.length - 1].offset) {
-    return frames[frames.length - 1].drivers || {};
+    const last = frames[frames.length - 1];
+    return { drivers: last.drivers || {}, safetyCar: last.safety_car || null };
   }
 
   let idx = 0;
@@ -39,7 +43,23 @@ function interpolateDriversAtOffset(
       result[drv] = xy0;
     }
   }
-  return result;
+
+  let safetyCar: SafetyCarPosition | null = null;
+  if (f0.safety_car && f1.safety_car) {
+    safetyCar = {
+      x: f0.safety_car.x + (f1.safety_car.x - f0.safety_car.x) * t,
+      y: f0.safety_car.y + (f1.safety_car.y - f0.safety_car.y) * t,
+      phase: f1.safety_car.phase || f0.safety_car.phase,
+      label: f1.safety_car.label || f0.safety_car.label || "SC",
+      alpha:
+        (f0.safety_car.alpha ?? 1) +
+        ((f1.safety_car.alpha ?? 1) - (f0.safety_car.alpha ?? 1)) * t,
+    };
+  } else {
+    safetyCar = f0.safety_car || f1.safety_car || null;
+  }
+
+  return { drivers: result, safetyCar };
 }
 
 export const CircuitTelemetryCanvas: React.FC<{
@@ -59,6 +79,7 @@ export const CircuitTelemetryCanvas: React.FC<{
 
   const points = session.track?.points || [];
   const startPt = session.track?.start || [];
+  const drsZones = session.track?.drs_zones || [];
   const introSec = session.saved_intro_seconds ?? session.auto_intro_seconds ?? 0;
 
   useEffect(() => {
@@ -111,6 +132,21 @@ export const CircuitTelemetryCanvas: React.FC<{
           ctx.lineWidth = compact ? 1.6 : 2.0;
           ctx.stroke();
 
+          // DRS Zones (emerald green arcs)
+          for (const zone of drsZones) {
+            if (!zone.points || zone.points.length < 2) continue;
+            ctx.beginPath();
+            const zp0 = mapPt(zone.points[0]);
+            ctx.moveTo(zp0.x, zp0.y);
+            for (let zi = 1; zi < zone.points.length; zi++) {
+              const zp = mapPt(zone.points[zi]);
+              ctx.lineTo(zp.x, zp.y);
+            }
+            ctx.strokeStyle = "#22C55E";
+            ctx.lineWidth = compact ? 3.2 : 3.8;
+            ctx.stroke();
+          }
+
           const dotOuter = compact ? 4.2 : 5.0;
           const dotInner = compact ? 2.8 : 3.4;
 
@@ -140,7 +176,10 @@ export const CircuitTelemetryCanvas: React.FC<{
             );
           }
 
-          const activeFrame = interpolateDriversAtOffset(latestWindowRef.current, smoothOffset);
+          const { drivers: activeFrame, safetyCar } = interpolateDriversAtOffset(
+            latestWindowRef.current,
+            smoothOffset
+          );
           const fontSize = compact ? 8 : 9;
           ctx.font = `700 ${fontSize}px "IBM Plex Mono", monospace`;
           ctx.textBaseline = "middle";
@@ -182,6 +221,33 @@ export const CircuitTelemetryCanvas: React.FC<{
             ctx.fillText(tla, drawLeft + 3, drawTop + pillH / 2 + 0.5);
           }
 
+          // 3-Phase Safety Car GPS Marker
+          if (safetyCar && (safetyCar.alpha ?? 1) > 0.05) {
+            const scPos = mapPt([safetyCar.x, safetyCar.y]);
+            const alpha = Math.max(0, Math.min(1, safetyCar.alpha ?? 1));
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.beginPath();
+            ctx.arc(scPos.x, scPos.y, dotOuter * 2.0, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(245, 158, 11, 0.30)";
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(scPos.x, scPos.y, dotOuter * 1.15, 0, Math.PI * 2);
+            ctx.fillStyle = "#F59E0B";
+            ctx.fill();
+
+            const scLbl = safetyCar.label || "SC";
+            const scW = ctx.measureText(scLbl).width + 6;
+            const scH = fontSize + 4;
+            ctx.fillStyle = "rgba(245, 158, 11, 0.92)";
+            ctx.beginPath();
+            ctx.roundRect(scPos.x + 8, scPos.y - scH / 2, scW, scH, 3);
+            ctx.fill();
+            ctx.fillStyle = "#050506";
+            ctx.fillText(scLbl, scPos.x + 11, scPos.y + 0.5);
+            ctx.restore();
+          }
+
           ctx.restore();
         }
       }
@@ -192,13 +258,23 @@ export const CircuitTelemetryCanvas: React.FC<{
     return () => window.cancelAnimationFrame(rafId);
   }, [session, introSec, compact]);
 
+  const statusCode = windowData?.track_status?.code || "";
   const flagCode = (windowData?.flag?.code || "GREEN").toUpperCase();
+  const statusLabel =
+    windowData?.track_status?.label || windowData?.flag?.label || "GREEN";
   const flagColor =
-    flagCode === "YELLOW" || flagCode === "SC" || flagCode === "VSC"
-      ? "#EAB308"
-      : flagCode === "RED"
-        ? "#FF241E"
-        : "#22C55E";
+    statusCode === "5" || flagCode === "RED"
+      ? "#FF241E"
+      : statusCode === "4" ||
+          statusCode === "6" ||
+          statusCode === "7" ||
+          flagCode === "SC" ||
+          flagCode === "VSC"
+        ? "#F59E0B"
+        : statusCode === "2" || flagCode === "YELLOW"
+          ? "#EAB308"
+          : "#22C55E";
+  const weather = windowData?.weather;
 
   return (
     <SolidTelemetryCard padding={compact ? 8 : 12}>
@@ -230,6 +306,7 @@ export const CircuitTelemetryCanvas: React.FC<{
               {session.total_laps && session.total_laps > 0
                 ? `LAP ${windowData?.current_lap ?? 0} / ${session.total_laps}`
                 : "TRACK RADAR LIVE"}
+              {drsZones.length > 0 ? ` · ${drsZones.length} DRS` : ""}
             </div>
           </div>
 
@@ -249,9 +326,46 @@ export const CircuitTelemetryCanvas: React.FC<{
             }}
           >
             <span style={{ width: 5, height: 5, borderRadius: "50%", background: flagColor }} />
-            <span>{windowData?.flag?.label || "GREEN"}</span>
+            <span>{statusLabel}</span>
           </div>
         </div>
+
+        {weather && (weather.track_temp || weather.air_temp) ? (
+          <div
+            className="font-mono-tech"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+              justifyContent: "space-between",
+              borderRadius: 6,
+              background: "#0B0C0F",
+              border: "1px solid rgba(255,255,255,0.07)",
+              padding: "5px 8px",
+              fontSize: 9.5,
+              color: "#A4A6B0",
+            }}
+          >
+            <span>AIR {Math.round(weather.air_temp ?? 0)}°C</span>
+            <span>TRK {Math.round(weather.track_temp ?? 0)}°C</span>
+            <span>HUM {Math.round(weather.humidity ?? 0)}%</span>
+            <span>WND {(weather.wind_speed ?? 0).toFixed(1)} m/s</span>
+            <span
+              style={{
+                fontWeight: 700,
+                color:
+                  weather.rain_state === "RAINING"
+                    ? "#38BDF8"
+                    : weather.rain_state === "DAMP"
+                      ? "#F59E0B"
+                      : "#22C55E",
+              }}
+            >
+              {weather.rain_state || weather.track_condition || "DRY"}
+            </span>
+          </div>
+        ) : null}
 
         <div
           className="blueprint-grid"
@@ -281,10 +395,18 @@ export const CircuitTelemetryCanvas: React.FC<{
   );
 };
 
+function sectorColor(status?: string): string {
+  if (status === "session_best") return "#C084FC";
+  if (status === "personal_best") return "#22C55E";
+  return "#888A94";
+}
+
 export const TimingTowerList: React.FC<{
   leaderboard: LeaderboardEntry[];
   compact?: boolean;
-}> = ({ leaderboard, compact = false }) => (
+  selectedDriver?: string;
+  onSelectDriver?: (tla: string) => void;
+}> = ({ leaderboard, compact = false, selectedDriver, onSelectDriver }) => (
   <SolidTelemetryCard padding={compact ? 8 : 12}>
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
@@ -300,73 +422,154 @@ export const TimingTowerList: React.FC<{
         }}
       >
         <span>{compact ? "KLASEMEN LIVE" : "LIVE CLASSIFICATION · TIMING TOWER"}</span>
-        <span>GAP</span>
+        <span>TYRE / GAP</span>
       </div>
       {leaderboard.length === 0 ? (
         <div style={{ fontSize: 12.5, color: "#A4A6B0" }}>Menunggu data timing pembalap...</div>
       ) : (
         leaderboard.slice(0, 20).map((row) => {
           const teamColor = parseHexColor(row.color, "#E10600");
-          const isP1 = row.pos === 1;
+          const tyreCol = parseHexColor(row.tyre_color, "#8C8C96");
+          const healthCol = parseHexColor(row.tyre_health_color, "#22C55E");
+          const isP1 = row.pos === 1 && !row.is_out;
+          const isSelected = Boolean(
+            selectedDriver &&
+              row.tla &&
+              selectedDriver.toUpperCase() === row.tla.toUpperCase()
+          );
+          const hasSectors = row.s1 != null || row.s2 != null || row.s3 != null;
           return (
             <div
               key={`${row.pos}_${row.number || row.tla}`}
+              onClick={() => row.tla && onSelectDriver?.(row.tla)}
+              className={onSelectDriver ? "tactile" : undefined}
               style={{
                 display: "flex",
-                alignItems: "center",
-                borderRadius: 4,
-                background: isP1 ? "rgba(225,6,0,0.13)" : "#0B0C0F",
-                border: `1px solid ${isP1 ? "rgba(225,6,0,0.45)" : "rgba(255,255,255,0.08)"}`,
-                padding: compact ? "5px 8px" : "7px 8px",
+                flexDirection: "column",
+                gap: 3,
+                borderRadius: 5,
+                background: isSelected
+                  ? `${teamColor}26`
+                  : isP1
+                    ? "rgba(225,6,0,0.13)"
+                    : "#0B0C0F",
+                border: `1px solid ${
+                  isSelected
+                    ? teamColor
+                    : isP1
+                      ? "rgba(225,6,0,0.45)"
+                      : "rgba(255,255,255,0.08)"
+                }`,
+                padding: compact ? "5px 7px" : "7px 8px",
+                cursor: onSelectDriver ? "pointer" : "default",
+                opacity: row.is_out ? 0.55 : 1,
               }}
             >
-              <span
-                className="font-mono-tech"
-                style={{
-                  width: compact ? 28 : 32,
-                  fontSize: compact ? 10 : 11,
-                  fontWeight: 700,
-                  color: isP1 ? "#FF241E" : "#A4A6B0",
-                }}
-              >
-                P{String(row.pos).padStart(2, "0")}
-              </span>
-              <span
-                style={{
-                  width: 3,
-                  height: compact ? 13 : 16,
-                  background: teamColor,
-                  marginRight: 7,
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                className="font-mono-tech"
-                style={{
-                  width: compact ? 36 : 44,
-                  fontSize: compact ? 11 : 12,
-                  fontWeight: 700,
-                  color: "#F4F4F5",
-                }}
-              >
-                {row.tla || `#${row.number}`}
-              </span>
-              {!compact ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                 <span
-                  className="line-clamp-1"
-                  style={{ flex: 1, fontSize: 12, color: "#A4A6B0", paddingRight: 6 }}
+                  className="font-mono-tech"
+                  style={{
+                    width: compact ? 26 : 30,
+                    fontSize: compact ? 10 : 11,
+                    fontWeight: 700,
+                    color: row.is_out ? "#888A94" : isP1 ? "#FF241E" : "#A4A6B0",
+                    flexShrink: 0,
+                  }}
                 >
-                  {row.team}
+                  {row.is_out ? "OUT" : `P${String(row.pos).padStart(2, "0")}`}
                 </span>
-              ) : (
+                <span
+                  style={{
+                    width: 3,
+                    height: compact ? 13 : 16,
+                    background: teamColor,
+                    flexShrink: 0,
+                  }}
+                />
+                <span
+                  className="font-mono-tech"
+                  style={{
+                    width: compact ? 34 : 40,
+                    fontSize: compact ? 11 : 12,
+                    fontWeight: 700,
+                    color: "#F4F4F5",
+                    flexShrink: 0,
+                  }}
+                >
+                  {row.tla || `#${row.number}`}
+                </span>
+                {row.in_pit && (
+                  <span
+                    className="font-mono-tech"
+                    style={{
+                      fontSize: 8.5,
+                      fontWeight: 700,
+                      color: "#F59E0B",
+                      background: "rgba(245,158,11,0.18)",
+                      borderRadius: 3,
+                      padding: "1px 4px",
+                    }}
+                  >
+                    PIT
+                  </span>
+                )}
+                {row.tyre_short && row.tyre_short !== "?" ? (
+                  <span
+                    className="font-mono-tech"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                      fontSize: 9,
+                      fontWeight: 700,
+                      background: `${tyreCol}22`,
+                      borderRadius: 4,
+                      padding: "1px 5px",
+                    }}
+                  >
+                    <span style={{ color: tyreCol }}>{row.tyre_short}</span>
+                    {row.tyre_life != null && row.tyre_life > 0 && (
+                      <span style={{ color: "#A4A6B0", fontWeight: 500 }}>L{row.tyre_life}</span>
+                    )}
+                    {row.tyre_health != null && (
+                      <span style={{ color: healthCol }}>{row.tyre_health}%</span>
+                    )}
+                  </span>
+                ) : null}
                 <span style={{ flex: 1 }} />
+                <span
+                  className="font-mono-tech"
+                  style={{
+                    fontSize: compact ? 10 : 11,
+                    fontWeight: 600,
+                    color: isP1 ? "#C8AC78" : "#F4F4F5",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {row.is_out ? "OUT" : isP1 ? "LEADER" : row.gap || row.interval || "-"}
+                </span>
+              </div>
+              {hasSectors && (
+                <div
+                  className="font-mono-tech"
+                  style={{
+                    display: "flex",
+                    gap: 8,
+                    paddingLeft: compact ? 34 : 38,
+                    fontSize: 9,
+                  }}
+                >
+                  <span style={{ color: sectorColor(row.s1_status) }}>
+                    S1 {row.s1 != null ? row.s1.toFixed(3) : "-"}
+                  </span>
+                  <span style={{ color: sectorColor(row.s2_status) }}>
+                    S2 {row.s2 != null ? row.s2.toFixed(3) : "-"}
+                  </span>
+                  <span style={{ color: sectorColor(row.s3_status) }}>
+                    S3 {row.s3 != null ? row.s3.toFixed(3) : "-"}
+                  </span>
+                </div>
               )}
-              <span
-                className="font-mono-tech"
-                style={{ fontSize: compact ? 10 : 11, fontWeight: 600, color: "#F4F4F5" }}
-              >
-                {row.gap || row.interval || "-"}
-              </span>
             </div>
           );
         })

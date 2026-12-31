@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import {
+  Cast,
+  Copy,
+  Lock,
   Maximize2,
   Minimize2,
   MessageSquare,
@@ -11,6 +14,7 @@ import {
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
+  Unlock,
   Volume2,
   VolumeX,
   X,
@@ -23,7 +27,6 @@ import {
   LiveStatusChip,
   TelemetryEqualizerBars,
 } from "./LiquidGlass";
-import { AdGatePlayerPlaceholder, useAdGate } from "./AdGateContext";
 
 export interface VideoQualityOption {
   label: string;
@@ -52,6 +55,8 @@ interface HlsVideoPlayerProps {
   seekInitialSeconds?: number | null;
   simulcastSyncTargetProvider?: () => number | null;
   videoRefExternal?: React.MutableRefObject<HTMLVideoElement | null>;
+  overlayChildren?: React.ReactNode;
+  extraHudControls?: React.ReactNode;
 }
 
 const MINI_PRESETS = [
@@ -81,6 +86,8 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   seekInitialSeconds = null,
   simulcastSyncTargetProvider,
   videoRefExternal,
+  overlayChildren,
+  extraHudControls,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -92,8 +99,6 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   onPosRef.current = onPositionSeconds;
   const onProgressRef = useRef(onProgressSample);
   onProgressRef.current = onProgressSample;
-  const adGate = useAdGate();
-  const gatedStreamUrl = adGate.unlocked ? streamUrl : "";
   const [isCompactHud, setIsCompactHud] = useState(false);
 
   useEffect(() => {
@@ -122,6 +127,18 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
   const [activeVideoHeight, setActiveVideoHeight] = useState<number | null>(null);
   const [shutterKey, setShutterKey] = useState(0);
   const [miniPresetIdx, setMiniPresetIdx] = useState(1);
+  const [controlsLocked, setControlsLocked] = useState(false);
+  const [volumeLevel, setVolumeLevel] = useState(1);
+  const [gestureFeedback, setGestureFeedback] = useState<string | null>(null);
+  const [castModalOpen, setCastModalOpen] = useState(false);
+  const [castCopied, setCastCopied] = useState(false);
+  const gestureTimerRef = useRef<number | null>(null);
+
+  const flashGesture = (msg: string) => {
+    setGestureFeedback(msg);
+    if (gestureTimerRef.current) window.clearTimeout(gestureTimerRef.current);
+    gestureTimerRef.current = window.setTimeout(() => setGestureFeedback(null), 1100);
+  };
 
   const attachRef = (el: HTMLVideoElement | null) => {
     videoRef.current = el;
@@ -133,8 +150,8 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     const v = videoRef.current;
     if (!v) return;
     v.muted = isMuted;
-    v.volume = isMuted ? 0 : Math.max(0, Math.min(1, externalVolumeScale));
-  }, [isMuted, externalVolumeScale]);
+    v.volume = isMuted ? 0 : Math.max(0, Math.min(1, volumeLevel * externalVolumeScale));
+  }, [isMuted, volumeLevel, externalVolumeScale]);
 
   // Load stream via local authenticated Rust proxy + hls.js / progressive MP4
   useEffect(() => {
@@ -152,7 +169,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
     setActiveVideoHeight(null);
     setQualities([{ label: "Auto", levelIndex: -1, height: null }]);
 
-    const clean = (gatedStreamUrl || "").trim();
+    const clean = (streamUrl || "").trim();
     if (!clean) {
       video.removeAttribute("src");
       video.load();
@@ -269,7 +286,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [gatedStreamUrl]);
+  }, [streamUrl]);
 
   // Video event listeners & 500ms position + Simulcast drift lock
   useEffect(() => {
@@ -295,7 +312,7 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
       if (video.videoHeight > 0) setActiveVideoHeight(video.videoHeight);
     };
     const onError = () => {
-      if (!gatedStreamUrl) return;
+      if (!streamUrl) return;
       setIsBuffering(false);
       setErrorMsg("Koneksi stream terputus atau format tidak dapat diputar. Coba muat ulang.");
     };
@@ -422,25 +439,53 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
           overflow: "hidden",
         };
 
-  if (!adGate.unlocked) {
-    return (
-      <AdGatePlayerPlaceholder
-        title={title}
-        isFullscreen={isFullscreen || isMiniOverlay}
-      />
-    );
-  }
+  const handleCastToTv = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const v = videoRef.current as (HTMLVideoElement & { remote?: { prompt?: () => Promise<void> } }) | null;
+    if (v?.remote?.prompt) {
+      v.remote.prompt().catch(() => setCastModalOpen(true));
+    } else {
+      setCastModalOpen(true);
+    }
+  };
 
   return (
     <div
       ref={containerRef}
       style={containerStyle}
       onClick={() => {
+        if (controlsLocked) {
+          setControlsVisible(true);
+          return;
+        }
         if (qualityMenuOpen) {
           setQualityMenuOpen(false);
         } else {
           setControlsVisible((v) => !v);
         }
+      }}
+      onDoubleClick={(e) => {
+        if (isMiniOverlay || controlsLocked || isLive || isSimulcast || !videoRef.current) return;
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+        if (relX < 0.4) {
+          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
+          flashGesture("<< -10 dtk");
+        } else if (relX > 0.6) {
+          videoRef.current.currentTime = videoRef.current.currentTime + 10;
+          flashGesture("+10 dtk >>");
+        } else {
+          onToggleFullscreen();
+        }
+      }}
+      onWheel={(e) => {
+        if (isMiniOverlay || controlsLocked) return;
+        if (Math.abs(e.deltaY) < 4) return;
+        const nextVol = Math.max(0, Math.min(1, volumeLevel + (e.deltaY < 0 ? 0.08 : -0.08)));
+        setIsMuted(nextVol <= 0.01);
+        setVolumeLevel(nextVol);
+        flashGesture(`Volume ${Math.round(nextVol * 100)}%`);
       }}
       onMouseDown={(e) => {
         if (isMiniOverlay && e.button === 0 && (e.target as HTMLElement).tagName === "VIDEO") {
@@ -651,8 +696,67 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
         </div>
       )}
 
+      {/* VIP Transparent Live Tracking Overlay Slot */}
+      {!isMiniOverlay && overlayChildren}
+
+      {/* Gesture Feedback Pill (-10s / +10s / Volume) */}
+      {gestureFeedback && (
+        <div
+          className="font-mono-tech animate-fade-in"
+          style={{
+            position: "absolute",
+            top: "50%",
+            left: "50%",
+            transform: "translate(-50%, -50%)",
+            zIndex: 36,
+            borderRadius: 10,
+            background: "rgba(5,5,6,0.82)",
+            border: "1px solid rgba(255,255,255,0.22)",
+            padding: "8px 16px",
+            fontSize: 13,
+            fontWeight: 700,
+            color: "#FFFFFF",
+            pointerEvents: "none",
+          }}
+        >
+          {gestureFeedback}
+        </div>
+      )}
+
+      {/* Lock Screen Unlock Pill */}
+      {!isMiniOverlay && controlsLocked && controlsVisible && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setControlsLocked(false);
+            flashGesture("Layar dibuka");
+          }}
+          className="tactile font-mono-tech"
+          style={{
+            position: "absolute",
+            bottom: 16,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 38,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            borderRadius: 999,
+            background: "rgba(225,6,0,0.92)",
+            color: "#FFFFFF",
+            padding: "8px 14px",
+            fontSize: 11,
+            fontWeight: 700,
+          }}
+        >
+          <Unlock size={14} />
+          <span>BUKA KUNCI LAYAR</span>
+        </button>
+      )}
+
       {/* Interactive Broadcast HUD Controls */}
-      {!isMiniOverlay && controlsVisible && !errorMsg && (!isBuffering || isFullscreen) && (
+      {!isMiniOverlay && !controlsLocked && controlsVisible && !errorMsg && (!isBuffering || isFullscreen) && (
         <div
           className="animate-fade-in"
           style={{
@@ -890,6 +994,27 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
                   </HudIconBtn>
                 )}
 
+                {extraHudControls}
+
+                <HudIconBtn
+                  title="Cast ke Smart TV / Chromecast"
+                  onClick={handleCastToTv}
+                >
+                  <Cast size={16} />
+                </HudIconBtn>
+
+                <HudIconBtn
+                  title="Kunci Layar Player"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setControlsLocked(true);
+                    setControlsVisible(false);
+                    flashGesture("Layar terkunci");
+                  }}
+                >
+                  <Lock size={15} />
+                </HudIconBtn>
+
                 {onRequestMiniOverlay && (
                   <HudIconBtn
                     title="Pop-Up Overlay Stream"
@@ -990,6 +1115,76 @@ export const HlsVideoPlayer: React.FC<HlsVideoPlayerProps> = ({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Cast to TV Helper Popup */}
+      {!isMiniOverlay && castModalOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 40,
+            background: "rgba(5,5,6,0.88)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 360,
+              borderRadius: 12,
+              background: "#101216",
+              border: "1px solid rgba(255,255,255,0.16)",
+              padding: 16,
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#C8AC78" }}>
+                <Cast size={16} />
+                <span className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700 }}>
+                  CAST KE SMART TV / CHROMECAST
+                </span>
+              </div>
+              <button type="button" onClick={() => setCastModalOpen(false)} style={{ color: "#A4A6B0" }}>
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: "#A4A6B0", lineHeight: "18px" }}>
+              Salin tautan stream ini untuk diputar langsung di Smart TV (browser TV / VLC / Web Video Caster) atau gunakan Cast layar Windows (Win+K) / AirPlay macOS.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(streamUrl).catch(() => {});
+                setCastCopied(true);
+                window.setTimeout(() => setCastCopied(false), 2000);
+              }}
+              className="tactile"
+              style={{
+                borderRadius: 8,
+                padding: "9px 12px",
+                background: "#E10600",
+                color: "#FFFFFF",
+                fontWeight: 700,
+                fontSize: 12.5,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+            >
+              <Copy size={14} />
+              <span>{castCopied ? "Tautan Stream Disalin!" : "Salin Tautan Stream TV"}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

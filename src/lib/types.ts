@@ -381,9 +381,38 @@ export interface ChatMessage {
   team_color?: string;
 }
 
+export interface DrsZone {
+  zone: number;
+  points: number[][];
+}
+
 export interface TrackGeometry {
   points?: number[][];
   start?: number[];
+  drs_zones?: DrsZone[];
+}
+
+export interface SafetyCarPosition {
+  x: number;
+  y: number;
+  phase?: string;
+  label?: string;
+  alpha?: number;
+}
+
+export interface WeatherSnapshot {
+  air_temp?: number;
+  track_temp?: number;
+  humidity?: number;
+  wind_speed?: number;
+  wind_direction?: number;
+  rain_state?: string;
+  track_condition?: string;
+}
+
+export interface TrackStatusBadge {
+  code?: string;
+  label?: string;
 }
 
 export interface TrackingDriverMeta {
@@ -431,6 +460,7 @@ export interface TrackingSessionResponse {
 export interface TrackingFrame {
   offset: number;
   drivers: Record<string, number[]>;
+  safety_car?: SafetyCarPosition | null;
 }
 
 export interface LeaderboardEntry {
@@ -443,6 +473,20 @@ export interface LeaderboardEntry {
   interval?: string;
   lap?: number;
   last_lap?: string;
+  in_pit?: boolean;
+  is_out?: boolean;
+  tyre?: string;
+  tyre_short?: string;
+  tyre_color?: string;
+  tyre_life?: number;
+  tyre_health?: number | null;
+  tyre_health_color?: string | null;
+  s1?: number | null;
+  s2?: number | null;
+  s3?: number | null;
+  s1_status?: string;
+  s2_status?: string;
+  s3_status?: string;
 }
 
 export interface TrackFlag {
@@ -457,15 +501,138 @@ export interface RaceControlEntry {
   lap?: number | null;
   message?: string;
   tag?: string;
+  severity?: string;
 }
 
 export interface TrackingWindowResponse {
   ok?: boolean;
   current_lap?: number;
   flag?: TrackFlag | null;
+  track_status?: TrackStatusBadge | null;
+  weather?: WeatherSnapshot | null;
   frames?: TrackingFrame[];
   leaderboard?: LeaderboardEntry[];
   race_control?: RaceControlEntry[];
+}
+
+// Independent F1 Pit-Wall Live Timing (/api/f1/timing/*)
+
+export interface F1SectorHolder {
+  time_s?: number | null;
+  holders?: string[];
+}
+
+export interface F1SectorDriverRow {
+  code: string;
+  number?: string;
+  team?: string;
+  color?: string;
+  lap?: number;
+  sector1_s?: number | null;
+  sector2_s?: number | null;
+  sector3_s?: number | null;
+  sector1_status?: string;
+  sector2_status?: string;
+  sector3_status?: string;
+  best_lap_fmt?: string;
+  theoretical_best_fmt?: string;
+}
+
+export interface F1SectorsResponse {
+  ok?: boolean;
+  session_best_holders?: Record<string, F1SectorHolder>;
+  drivers?: F1SectorDriverRow[];
+}
+
+export interface F1TyreStint {
+  stint_number?: number;
+  compound?: string;
+  short?: string;
+  color?: string;
+  lap_start?: number;
+  lap_end?: number;
+  laps_in_stint?: number;
+}
+
+export interface F1BayesianHealth {
+  compound?: string;
+  laps_on_tyre?: number;
+  health?: number;
+  health_color?: string;
+  predicted_drop_next_5?: number;
+  cliff_lap?: number | null;
+}
+
+export interface F1TyreDriverRow {
+  code: string;
+  number?: string;
+  team?: string;
+  color?: string;
+  pit_stops_count?: number;
+  stints?: F1TyreStint[];
+  bayesian_health?: F1BayesianHealth | null;
+}
+
+export interface F1TyresModelInfo {
+  track_abrasion?: number;
+  track_type?: string;
+}
+
+export interface F1TyresResponse {
+  ok?: boolean;
+  track_condition?: string;
+  model?: F1TyresModelInfo | null;
+  drivers?: F1TyreDriverRow[];
+}
+
+export interface F1TelemetrySample {
+  speed?: number;
+  rpm?: number;
+  gear?: number;
+  throttle?: number;
+  brake?: number;
+  drs?: number;
+  drs_active?: boolean;
+}
+
+export interface F1DriverTelemetryTrace {
+  code?: string;
+  max_speed?: number;
+  sample_count?: number;
+  samples?: F1TelemetrySample[];
+}
+
+export interface F1TelemetryResponse {
+  ok?: boolean;
+  drivers?: Record<string, F1DriverTelemetryTrace>;
+}
+
+export interface F1LiveWdcRow {
+  rank: number;
+  code: string;
+  team?: string;
+  color?: string;
+  race_points?: number;
+  total_points?: number;
+}
+
+export interface F1LiveWccRow {
+  rank: number;
+  team: string;
+  color?: string;
+  race_points?: number;
+  total_points?: number;
+}
+
+export interface F1LiveStandingsResponse {
+  ok?: boolean;
+  drivers?: F1LiveWdcRow[];
+  constructors?: F1LiveWccRow[];
+}
+
+export interface F1RaceControlFullResponse {
+  ok?: boolean;
+  messages?: RaceControlEntry[];
 }
 
 export interface FriendsSummaryResponse {

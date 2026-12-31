@@ -64,6 +64,8 @@ interface HomeScreenProps {
   onOpenArticle: (url: string, translate: boolean) => void;
   onCloseArticle: () => void;
   onRetryNews: () => void;
+  spoilerFree?: boolean;
+  onToggleSpoilerFree?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -92,6 +94,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenArticle,
   onCloseArticle,
   onRetryNews,
+  spoilerFree = false,
+  onToggleSpoilerFree,
 }) => {
   const signalState = deriveBroadcastSignal(autoData);
   const isLiveNow = signalState === "LIVE";
@@ -261,7 +265,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </div>
 
-        {newsLoading && news.length === 0 ? (
+        {spoilerFree ? (
+          <div
+            className="editorial-panel"
+            style={{
+              padding: 20,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 8,
+              textAlign: "center",
+            }}
+          >
+            <div className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700, color: "#C8AC78" }}>
+              MODE ANTI-SPOILER AKTIF
+            </div>
+            <div style={{ fontSize: 13, color: "#A4A6B0", maxWidth: 420 }}>
+              Judul berita dan hasil balapan disembunyikan sementara supaya kamu bisa menonton replay tanpa terkena spoiler.
+            </div>
+            {onToggleSpoilerFree && (
+              <GlassSecondaryButton text="Tampilkan Berita Sekarang" onClick={onToggleSpoilerFree} />
+            )}
+          </div>
+        ) : newsLoading && news.length === 0 ? (
           <StateFeedbackBox loading loadingLabel="Memuat berita motorsport..." />
         ) : newsError && news.length === 0 ? (
           <StateFeedbackBox error={newsError} onRetry={onRetryNews} />

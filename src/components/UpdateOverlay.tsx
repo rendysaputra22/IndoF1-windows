@@ -37,7 +37,7 @@ export const UpdateOverlay: React.FC<UpdateOverlayProps> = ({
   if (state.kind === "idle") return null;
 
   const info = state.info;
-  const mandatory = info.mandatory;
+  const mandatory = true; // Force update: tidak ada tombol Nanti Saja
   const sizeMb = formatMb(info.file_size_bytes);
   const nextVerLabel = info.latest_version || `v${info.latest_version_code}`;
 

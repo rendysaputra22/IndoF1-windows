@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { proxyMediaUrl, resolveUrl } from "../lib/api";
+import { apiCall, proxyMediaUrl, resolveUrl } from "../lib/api";
+import { VipNobarPanel } from "../components/VipNobarPanel";
 import {
   ActiveMotoGpReplayTarget,
   ChatMessage,
@@ -49,7 +50,7 @@ import {
   StateFeedbackBox,
 } from "../components/LiquidGlass";
 
-type MotoGpTabKey = "CHAT" | "REPLAYS" | "TIMING" | "STANDINGS" | "CALENDAR" | "RESULTS";
+type MotoGpTabKey = "CHAT" | "REPLAYS" | "TIMING" | "STANDINGS" | "CALENDAR" | "RESULTS" | "PREDICTIONS" | "HISTORY" | "NOBAR";
 
 interface MotoGpScreenProps {
   user: UserProfile | null;
@@ -99,6 +100,8 @@ interface MotoGpScreenProps {
   onLoadStandings: (category: string, season?: number) => void;
   onLoadCalendar: (season?: number) => void;
   onLoadResults: (season?: number, eventUuid?: string, sessionUuid?: string) => void;
+  onPlaybackPosition?: (sec: number) => void;
+  onToast?: (msg: string) => void;
 }
 
 function csvEscape(val: unknown): string {
@@ -166,13 +169,44 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
   onLoadStandings,
   onLoadCalendar,
   onLoadResults,
+  onPlaybackPosition,
+  onToast,
 }) => {
   const [activeTab, setActiveTab] = useState<MotoGpTabKey>("CHAT");
   const [chatDraft, setChatDraft] = useState("");
   const [replaySearch, setReplaySearch] = useState("");
   const [fsSidebarOpen, setFsSidebarOpen] = useState(true);
   const [fsSidebarTab, setFsSidebarTab] = useState<"CHAT" | "TIMING">("CHAT");
+  const [playbackPos, setPlaybackPos] = useState(0);
+  const [predictionsData, setPredictionsData] = useState<any>(null);
+  const [predictionsLoading, setPredictionsLoading] = useState(false);
+  const [historyArchiveData, setHistoryArchiveData] = useState<any>(null);
+  const [historyArchiveLoading, setHistoryArchiveLoading] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<ReplayHistoryEntry[]>(() => loadReplayHistory());
+
+  const loadPredictions = async () => {
+    setPredictionsLoading(true);
+    try {
+      const res = await apiCall("get_motogp_predictions", { category: motogpStandingsCategory || "MotoGP" });
+      setPredictionsData(res);
+    } catch {
+      // ignore
+    } finally {
+      setPredictionsLoading(false);
+    }
+  };
+
+  const loadHistoryArchive = async () => {
+    setHistoryArchiveLoading(true);
+    try {
+      const res = await apiCall("get_motogp_history", { category: motogpStandingsCategory || "MotoGP" });
+      setHistoryArchiveData(res);
+    } catch {
+      // ignore
+    } finally {
+      setHistoryArchiveLoading(false);
+    }
+  };
   const motoGpHistory = useMemo(
     () => historyEntries.filter((e) => e.sport === "motogp"),
     [historyEntries]
@@ -691,6 +725,10 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
           showQualitySelector={true}
           onRequestMiniOverlay={onRequestMiniOverlay}
           onToggleFullscreen={onToggleFullscreen}
+          onPositionSeconds={(sec) => {
+            setPlaybackPos(sec);
+            onPlaybackPosition?.(sec);
+          }}
           onRetry={onRefreshAll}
           seekInitialSeconds={isReplayMode ? simulcastSyncTargetProvider() : null}
           simulcastSyncTargetProvider={isReplayMode ? simulcastSyncTargetProvider : undefined}
@@ -783,7 +821,7 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
         />
       </div>
 
-      {/* 6 Section Tabs */}
+      {/* MotoSectors Full Section Tabs */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {(
           [
@@ -793,6 +831,9 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             ["STANDINGS", "Standings"],
             ["CALENDAR", "Calendar"],
             ["RESULTS", "Results"],
+            ["PREDICTIONS", "Prediksi"],
+            ["HISTORY", "Sejarah 1949+"],
+            ["NOBAR", "Nobar VIP"],
           ] as [MotoGpTabKey, string][]
         ).map(([k, label]) => {
           const sel = activeTab === k;
@@ -806,6 +847,8 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
                 if (k === "STANDINGS" && !motogpStandings) onLoadStandings(motogpStandingsCategory);
                 if (k === "CALENDAR" && !motogpCalendar) onLoadCalendar();
                 if (k === "RESULTS" && !motogpResults) onLoadResults();
+                if (k === "PREDICTIONS" && !predictionsData) loadPredictions();
+                if (k === "HISTORY" && !historyArchiveData) loadHistoryArchive();
               }}
               className="tactile font-display"
               style={{
@@ -1073,6 +1116,122 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
           onSelectEvent={(evId) => onLoadResults(motogpResults?.season, evId, "")}
           onSelectSession={(evId, sessId) => onLoadResults(motogpResults?.season, evId, sessId)}
           onRetry={() => onLoadResults()}
+        />
+      )}
+
+      {activeTab === "PREDICTIONS" && (
+        <div className="editorial-panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700, color: "#C8AC78" }}>
+              MOTOSECTORS · PREDIKSI PEMENANG & PODIUM ({predictionsData?.season || 2026})
+            </div>
+            <button type="button" onClick={loadPredictions} className="tactile" style={{ fontSize: 11.5, color: "#A4A6B0" }}>
+              Segarkan
+            </button>
+          </div>
+          {predictionsLoading ? (
+            <StateFeedbackBox loading loadingLabel="Menghitung prediksi MotoSectors..." />
+          ) : !predictionsData?.predictions?.length ? (
+            <StateFeedbackBox empty emptyTitle="Belum ada prediksi" emptyDetail="Coba muat ulang prediksi MotoGP." onRetry={loadPredictions} />
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {predictionsData.predictions.map((p: any) => (
+                <div
+                  key={`${p.rank}_${p.rider}`}
+                  style={{
+                    borderRadius: 8,
+                    background: "#0B0C0F",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    padding: "10px 12px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="font-mono-tech" style={{ fontWeight: 700, fontSize: 12.5, color: "#F4F4F5" }}>
+                      #{p.rank} {p.rider} ({p.bike})
+                    </span>
+                    <span className="font-mono-tech" style={{ fontWeight: 700, fontSize: 11.5, color: "#22C55E" }}>
+                      WIN {p.win_prob_pct}% · PODIUM {p.podium_prob_pct}%
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: "#A4A6B0" }}>{p.reason}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "HISTORY" && (
+        <div className="editorial-panel" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700, color: "#C8AC78" }}>
+            MOTOSECTORS · ARSIP JUARA DUNIA MOTOGP / 500CC (1949 - 2025)
+          </div>
+          {historyArchiveLoading ? (
+            <StateFeedbackBox loading loadingLabel="Memuat arsip sejarah MotoGP..." />
+          ) : !historyArchiveData?.champions?.length ? (
+            <StateFeedbackBox empty emptyTitle="Arsip belum dimuat" emptyDetail="Ketuk coba lagi." onRetry={loadHistoryArchive} />
+          ) : (
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {(historyArchiveData.all_time_leaders || []).slice(0, 6).map((l: any) => (
+                  <span
+                    key={l.rider}
+                    className="font-mono-tech"
+                    style={{
+                      fontSize: 10.5,
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      background: "rgba(200,172,120,0.14)",
+                      border: "1px solid rgba(200,172,120,0.35)",
+                      color: "#C8AC78",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {l.rider} ({l.titles}x)
+                  </span>
+                ))}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6, maxHeight: 360, overflowY: "auto" }}>
+                {historyArchiveData.champions.map((c: any) => (
+                  <div
+                    key={c.year}
+                    style={{
+                      borderRadius: 7,
+                      background: "#0B0C0F",
+                      border: "1px solid rgba(255,255,255,0.08)",
+                      padding: "8px 10px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div>
+                      <div className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700, color: "#FF241E" }}>
+                        {c.year} · {c.category}
+                      </div>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: "#F4F4F5" }}>{c.rider}</div>
+                    </div>
+                    <span className="font-mono-tech" style={{ fontSize: 10.5, color: "#A4A6B0" }}>
+                      {c.bike}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === "NOBAR" && (
+        <VipNobarPanel
+          user={user}
+          sport="motogp"
+          currentPositionSec={playbackPos}
+          onRequireLogin={onRequireLogin}
+          onToast={(m) => onToast?.(m)}
         />
       )}
     </div>

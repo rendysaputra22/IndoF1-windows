@@ -1,6 +1,6 @@
 [package]
 name = "indof1-desktop"
-version = "1.1.4"
+version = "1.2.0"
 description = "IndoF1 — Formula 1 Live, Replays, Telemetry & Community for Windows"
 authors = ["rnd.dev"]
 edition = "2021"
