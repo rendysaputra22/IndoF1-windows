@@ -777,7 +777,7 @@ mod tests {
         assert!(info.ok);
         assert!(info.available);
         assert!(info.has_update);
-        assert!(!info.mandatory);
+        assert!(info.mandatory);
         assert_eq!(info.platform, "windows");
         assert_eq!(info.latest_version, "9.9.0");
         assert_eq!(info.latest_version_code, 99);
