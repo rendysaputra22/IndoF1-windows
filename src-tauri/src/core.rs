@@ -741,12 +741,14 @@ impl IndoF1Core {
         channel: &str,
         message: &str,
         mode: &str,
+        reply_to_id: i64,
     ) -> Result<RawApiResponse, CoreError> {
         self.ensure_csrf()?;
-        self.post_json(
-            "/api/chat",
-            &json!({ "channel": channel, "message": message, "mode": mode }),
-        )
+        let mut body = json!({ "channel": channel, "message": message, "mode": mode });
+        if reply_to_id > 0 {
+            body["reply_to_id"] = json!(reply_to_id);
+        }
+        self.post_json("/api/chat", &body)
     }
 
     pub fn search_users(&self, query: &str) -> Result<RawApiResponse, CoreError> {

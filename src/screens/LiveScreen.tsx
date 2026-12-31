@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
+  CornerUpLeft,
   Crown,
   RefreshCw,
   Send,
@@ -62,7 +63,7 @@ interface LiveScreenProps {
   onExitMiniOverlay: (pause?: boolean) => void;
   onSelectSource: (choice: LiveStreamChoice) => void;
   onRefreshBroadcast: () => void;
-  onSendChat: (text: string) => void;
+  onSendChat: (text: string, replyToId?: number) => void;
   onRequireLogin: () => void;
   onOpenReplays: () => void;
   onPlaybackPosition: (sec: number) => void;
@@ -108,6 +109,7 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
   const [showVipHud, setShowVipHud] = useState(false);
   const [syncAdjustSec, setSyncAdjustSec] = useState(0);
   const [chatDraft, setChatDraft] = useState("");
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [playbackPos, setPlaybackPos] = useState(0);
   const [playingRadioKey, setPlayingRadioKey] = useState<string | null>(null);
   const [incomingRadioAlert, setIncomingRadioAlert] = useState<TeamRadioItem | null>(null);
@@ -250,8 +252,9 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
       return;
     }
     if (chatDraft.trim()) {
-      onSendChat(chatDraft);
+      onSendChat(chatDraft, replyTarget?.id);
       setChatDraft("");
+      setReplyTarget(null);
     }
   };
 
@@ -401,12 +404,16 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
                   ) : (
                     [...chatMessages].reverse().map((msg) => (
                       <React.Fragment key={msg.id}>
-                        <ChatBubbleRow msg={msg} compact />
+                        <ChatBubbleRow msg={msg} compact onReply={setReplyTarget} />
                         <div style={{ height: 1, background: "rgba(255,255,255,0.05)" }} />
                       </React.Fragment>
                     ))
                   )}
                 </div>
+
+                {replyTarget && (
+                  <ReplyPreviewBar target={replyTarget} onCancel={() => setReplyTarget(null)} compact />
+                )}
 
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   <input
@@ -844,12 +851,16 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
               ) : (
                 [...chatMessages].reverse().map((msg) => (
                   <React.Fragment key={msg.id}>
-                    <ChatBubbleRow msg={msg} />
+                    <ChatBubbleRow msg={msg} onReply={setReplyTarget} />
                     <div style={{ height: 1, background: "rgba(255,255,255,0.08)" }} />
                   </React.Fragment>
                 ))
               )}
             </div>
+
+            {replyTarget && (
+              <ReplyPreviewBar target={replyTarget} onCancel={() => setReplyTarget(null)} />
+            )}
 
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <input
@@ -1045,11 +1056,72 @@ const DualStreamModeButton: React.FC<{
   </button>
 );
 
-const ChatBubbleRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({
+const ReplyPreviewBar: React.FC<{
+  target: ChatMessage;
+  onCancel: () => void;
+  compact?: boolean;
+}> = ({ target, onCancel, compact = false }) => {
+  const accent = parseHexColor(target.team_color, "#E10600");
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        borderRadius: 8,
+        background: "rgba(255,255,255,0.05)",
+        borderLeft: `3px solid ${accent}`,
+        padding: compact ? "5px 8px" : "7px 10px",
+      }}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div
+          className="line-clamp-1"
+          style={{ fontSize: compact ? 10.5 : 11, fontWeight: 700, color: accent }}
+        >
+          Membalas {target.nickname}
+        </div>
+        <div
+          className="line-clamp-1"
+          style={{ fontSize: compact ? 11 : 12, color: "#A4A6B0" }}
+        >
+          {target.message}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="tactile"
+        title="Batal balas"
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 6,
+          background: "rgba(255,255,255,0.07)",
+          color: "#A4A6B0",
+          display: "grid",
+          placeItems: "center",
+          flexShrink: 0,
+        }}
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
+};
+
+const ChatBubbleRow: React.FC<{
+  msg: ChatMessage;
+  compact?: boolean;
+  onReply?: (msg: ChatMessage) => void;
+}> = ({
   msg,
   compact = false,
+  onReply,
 }) => {
   const teamColor = parseHexColor(msg.team_color, "#888A94");
+  const replyColor = parseHexColor(msg.reply_to?.team_color, "#E10600");
   const avatarSize = compact ? 24 : 32;
   return (
     <div
@@ -1093,7 +1165,7 @@ const ChatBubbleRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({
         </div>
       )}
 
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, flexWrap: "wrap" }}>
             <span
@@ -1150,12 +1222,57 @@ const ChatBubbleRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({
               </span>
             )}
           </div>
-          {msg.time_wib && !compact && (
-            <span className="font-mono-tech" style={{ fontSize: 10, color: "#888A94", flexShrink: 0 }}>
-              {msg.time_wib}
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {msg.time_wib && !compact && (
+              <span className="font-mono-tech" style={{ fontSize: 10, color: "#888A94" }}>
+                {msg.time_wib}
+              </span>
+            )}
+            {onReply && (
+              <button
+                type="button"
+                onClick={() => onReply(msg)}
+                className="tactile"
+                title="Balas pesan"
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  background: "rgba(255,255,255,0.05)",
+                  color: "#A4A6B0",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <CornerUpLeft size={12} />
+              </button>
+            )}
+          </div>
         </div>
+        {msg.reply_to && (
+          <div
+            style={{
+              borderRadius: 6,
+              background: "rgba(255,255,255,0.045)",
+              borderLeft: `3px solid ${replyColor}`,
+              padding: "4px 8px",
+              marginBottom: 2,
+            }}
+          >
+            <div
+              className="line-clamp-1"
+              style={{ fontSize: compact ? 10 : 10.5, fontWeight: 700, color: replyColor }}
+            >
+              {msg.reply_to.nickname}
+            </div>
+            <div
+              className="line-clamp-1"
+              style={{ fontSize: compact ? 10.5 : 11.5, color: "#A4A6B0" }}
+            >
+              {msg.reply_to.message}
+            </div>
+          </div>
+        )}
         <div
           style={{
             fontSize: compact ? 12 : 13.5,

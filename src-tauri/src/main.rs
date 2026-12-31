@@ -379,6 +379,7 @@ fn dispatch_api(
                 str_p(params, "channel"),
                 str_p(params, "message"),
                 str_p(params, "mode"),
+                i64_p(params, "reply_to_id", 0),
             )
             .map_err(|e| e.to_string())?,
         ),
@@ -470,15 +471,22 @@ fn dispatch_api(
             let sk = str_p(params, "session_key");
             let drv = str_p(params, "driver");
             let lap = i64_p(params, "lap", 0);
+            let offset = f64_p(params, "offset", -1.0);
+            let win = f64_p(params, "window", 35.0);
+            let mode = str_p(params, "mode");
+            let mode_clean = if mode == "live" { "live" } else { "replay" };
             let mut path = format!(
-                "/api/f1/timing/telemetry?session_key={}&driver={}",
+                "/api/f1/timing/telemetry?session_key={}&driver={}&mode={}&window={win:.0}",
                 url_encode_simple(sk),
-                url_encode_simple(drv)
+                url_encode_simple(drv),
+                mode_clean,
             );
-            if lap > 0 {
+            if offset >= 0.0 {
+                path.push_str(&format!("&offset={offset:.1}"));
+            } else if lap > 0 {
                 path.push_str(&format!("&lap={lap}"));
             }
-            parse_raw(core.get_f1_timing_path(&path, 15).map_err(|e| e.to_string())?)
+            parse_raw(core.get_f1_timing_path(&path, if mode_clean == "live" { 2 } else { 15 }).map_err(|e| e.to_string())?)
         }
         "get_f1_live_standings" => {
             let sk = str_p(params, "session_key");

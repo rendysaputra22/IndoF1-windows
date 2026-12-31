@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   ArrowLeft,
+  CornerUpLeft,
   Crown,
   Download,
   Play,
@@ -92,7 +93,7 @@ interface MotoGpScreenProps {
   onExitMiniOverlay: (pause?: boolean) => void;
   onRefreshAll: () => void;
   onSelectStreamChoice: (choice: MotoGpStreamChoice) => void;
-  onSendChat: (msg: string) => void;
+  onSendChat: (msg: string, replyToId?: number) => void;
   onRequireLogin: () => void;
   onSelectReplayYear: (year: number) => void;
   onOpenReplay: (year: number, round: number, session: string, player: number, title: string) => void;
@@ -174,6 +175,7 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<MotoGpTabKey>("CHAT");
   const [chatDraft, setChatDraft] = useState("");
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [replaySearch, setReplaySearch] = useState("");
   const [fsSidebarOpen, setFsSidebarOpen] = useState(true);
   const [fsSidebarTab, setFsSidebarTab] = useState<"CHAT" | "TIMING">("CHAT");
@@ -456,8 +458,9 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
     }
     const clean = chatDraft.trim();
     if (!clean) return;
-    onSendChat(clean);
+    onSendChat(clean, replyTarget?.id);
     setChatDraft("");
+    setReplyTarget(null);
   };
 
   // Mini Overlay PiP mode
@@ -563,10 +566,13 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
                     </div>
                   ) : (
                     [...motogpChatMessages].reverse().map((m) => (
-                      <MotoGpChatRow key={m.id} msg={m} compact />
+                      <MotoGpChatRow key={m.id} msg={m} compact onReply={setReplyTarget} />
                     ))
                   )}
                 </div>
+                {replyTarget && (
+                  <MotoGpReplyPreviewBar target={replyTarget} onCancel={() => setReplyTarget(null)} compact />
+                )}
                 <div style={{ display: "flex", gap: 6 }}>
                   <input
                     value={chatDraft}
@@ -871,6 +877,9 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
       {/* Active Tab Content */}
       {activeTab === "CHAT" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {replyTarget && (
+            <MotoGpReplyPreviewBar target={replyTarget} onCancel={() => setReplyTarget(null)} />
+          )}
           <div style={{ display: "flex", gap: 8 }}>
             <input
               value={chatDraft}
@@ -914,7 +923,7 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
           ) : (
             <div style={{ display: "flex", flexDirection: "column" }}>
               {[...motogpChatMessages].reverse().map((m) => (
-                <MotoGpChatRow key={m.id} msg={m} />
+                <MotoGpChatRow key={m.id} msg={m} onReply={setReplyTarget} />
               ))}
             </div>
           )}
@@ -1318,8 +1327,62 @@ const SeasonChips: React.FC<{
   );
 };
 
-const MotoGpChatRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({ msg, compact = false }) => {
+const MotoGpReplyPreviewBar: React.FC<{
+  target: ChatMessage;
+  onCancel: () => void;
+  compact?: boolean;
+}> = ({ target, onCancel, compact = false }) => {
+  const accent = parseHexColor(target.team_color, "#E10600");
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        borderRadius: 8,
+        background: "rgba(255,255,255,0.05)",
+        borderLeft: `3px solid ${accent}`,
+        padding: compact ? "5px 8px" : "7px 10px",
+      }}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="line-clamp-1" style={{ fontSize: compact ? 10.5 : 11, fontWeight: 700, color: accent }}>
+          Membalas {target.nickname}
+        </div>
+        <div className="line-clamp-1" style={{ fontSize: compact ? 11 : 12, color: "#A4A6B0" }}>
+          {target.message}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="tactile"
+        title="Batal balas"
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 6,
+          background: "rgba(255,255,255,0.07)",
+          color: "#A4A6B0",
+          display: "grid",
+          placeItems: "center",
+          flexShrink: 0,
+        }}
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
+};
+
+const MotoGpChatRow: React.FC<{
+  msg: ChatMessage;
+  compact?: boolean;
+  onReply?: (msg: ChatMessage) => void;
+}> = ({ msg, compact = false, onReply }) => {
   const teamCol = parseHexColor(msg.team_color, "#888A94");
+  const replyCol = parseHexColor(msg.reply_to?.team_color, "#E10600");
   const avatarSize = compact ? 24 : 32;
   return (
     <div
@@ -1355,7 +1418,7 @@ const MotoGpChatRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({ msg,
           </span>
         )}
       </div>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
             <span
@@ -1375,12 +1438,51 @@ const MotoGpChatRow: React.FC<{ msg: ChatMessage; compact?: boolean }> = ({ msg,
               </span>
             )}
           </div>
-          {!compact && msg.time_wib && (
-            <span className="font-mono-tech" style={{ fontSize: 10, color: "#888A94" }}>
-              {msg.time_wib}
-            </span>
-          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {!compact && msg.time_wib && (
+              <span className="font-mono-tech" style={{ fontSize: 10, color: "#888A94" }}>
+                {msg.time_wib}
+              </span>
+            )}
+            {onReply && (
+              <button
+                type="button"
+                onClick={() => onReply(msg)}
+                className="tactile"
+                title="Balas pesan"
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  background: "rgba(255,255,255,0.05)",
+                  color: "#A4A6B0",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <CornerUpLeft size={12} />
+              </button>
+            )}
+          </div>
         </div>
+        {msg.reply_to && (
+          <div
+            style={{
+              borderRadius: 6,
+              background: "rgba(255,255,255,0.045)",
+              borderLeft: `3px solid ${replyCol}`,
+              padding: "4px 8px",
+              marginBottom: 2,
+            }}
+          >
+            <div className="line-clamp-1" style={{ fontSize: compact ? 10 : 10.5, fontWeight: 700, color: replyCol }}>
+              {msg.reply_to.nickname}
+            </div>
+            <div className="line-clamp-1" style={{ fontSize: compact ? 10.5 : 11.5, color: "#A4A6B0" }}>
+              {msg.reply_to.message}
+            </div>
+          </div>
+        )}
         <div style={{ fontSize: compact ? 12 : 13.5, color: "#F4F4F5", wordBreak: "break-word" }}>
           {msg.message}
         </div>
@@ -1446,7 +1548,9 @@ const TimingAndCircuitTab: React.FC<{
     downloadCsvFile("motogp_live_timing.csv", lines.join("\n"));
   };
 
-  // Honest 2D circuit schematic + S1/S2/S3 sector markers ONLY (zero synthetic rider dots)
+  const ridersXy: any[] = Array.isArray((data as any).riders_xy)
+    ? (data as any).riders_xy
+    : [];
   const pts = (track.points && track.points.length >= 12 ? track.points : []).map((p) => [
     (p[0] || 0) * 360,
     (p[1] || 0) * 200,
@@ -1462,7 +1566,7 @@ const TimingAndCircuitTab: React.FC<{
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* Honest 2D Circuit Schematic & Specs */}
+      {/* Real OSM Circuit Geometry + Gap-Projected Riders */}
       <div
         style={{
           borderRadius: 12,
@@ -1474,10 +1578,27 @@ const TimingAndCircuitTab: React.FC<{
           gap: 10,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span className="font-display" style={{ fontSize: 15, fontWeight: 700, color: "#F4F4F5" }}>
-            Info Sirkuit
-          </span>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="font-display" style={{ fontSize: 15, fontWeight: 700, color: "#F4F4F5" }}>
+              Track Map MotoGP
+            </span>
+            {track.real_osm && (
+              <span
+                className="font-mono-tech"
+                style={{
+                  fontSize: 9,
+                  fontWeight: 700,
+                  borderRadius: 4,
+                  padding: "2px 6px",
+                  background: "rgba(34,197,94,0.16)",
+                  color: "#22C55E",
+                }}
+              >
+                OSM REAL
+              </span>
+            )}
+          </div>
           <span className="font-mono-tech" style={{ fontSize: 11.5, color: "#A4A6B0" }}>
             {circuit.name || "Sirkuit MotoGP"}
           </span>
@@ -1494,21 +1615,52 @@ const TimingAndCircuitTab: React.FC<{
               justifyContent: "center",
             }}
           >
-            <svg viewBox="0 0 360 200" style={{ width: "100%", maxWidth: 440, height: 180 }}>
-              <path d={svgPath} fill="none" stroke="#282B34" strokeWidth={14} strokeLinejoin="round" />
+            <svg viewBox="0 0 360 200" style={{ width: "100%", maxWidth: 460, height: 195 }}>
+              <path d={svgPath} fill="none" stroke="#282B34" strokeWidth={13} strokeLinejoin="round" />
               <path
                 d={svgPath}
                 fill="none"
                 stroke="#E10600"
-                strokeWidth={3}
-                strokeDasharray="10 7"
+                strokeWidth={2.5}
                 strokeLinejoin="round"
+                opacity={0.75}
               />
               {sectorIdx.map((idx, i) => {
                 const pt = pts[idx % pts.length];
                 return pt ? (
-                  <circle key={i} cx={pt[0]} cy={pt[1]} r={5} fill="#EAB308" stroke="#000" strokeWidth={2} />
+                  <circle key={i} cx={pt[0]} cy={pt[1]} r={3.5} fill="#EAB308" stroke="#000" strokeWidth={1.5} />
                 ) : null;
+              })}
+              {ridersXy.slice(0, 24).map((rp, idx) => {
+                const rx = (rp.x || 0) * 360;
+                const ry = (rp.y || 0) * 200;
+                const col = parseHexColor(rp.color, "#E10600");
+                const isTop = (rp.pos || idx + 1) <= 5;
+                return (
+                  <g key={`rpin_${rp.number || idx}`}>
+                    <circle
+                      cx={rx}
+                      cy={ry}
+                      r={isTop ? 6.5 : 4.5}
+                      fill={col}
+                      stroke="#0B0C10"
+                      strokeWidth={1.5}
+                    />
+                    {isTop && (
+                      <text
+                        x={rx}
+                        y={ry - 9}
+                        textAnchor="middle"
+                        fill="#F4F4F5"
+                        fontSize={8.5}
+                        fontWeight={700}
+                        fontFamily="monospace"
+                      >
+                        {rp.short || rp.number}
+                      </text>
+                    )}
+                  </g>
+                );
               })}
             </svg>
           </div>
@@ -1527,7 +1679,9 @@ const TimingAndCircuitTab: React.FC<{
           <SpecBox label="NEGARA" value={circuit.iso_code || circuit.country || "-"} />
         </div>
         <div style={{ fontSize: 11, color: "#888A94" }}>
-          Skema lintasan 2D dari MotoGP PulseLive. Posisi GPS pembalap tidak tersedia pada feed publik.
+          {track.real_osm
+            ? "Geometri lintasan asli OpenStreetMap (MotoGPZero) dengan proyeksi posisi pembalap dari gap live timing."
+            : "Skema lintasan 2D dari MotoGP PulseLive."}
         </div>
       </div>
 

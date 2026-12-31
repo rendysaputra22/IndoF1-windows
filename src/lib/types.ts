@@ -362,12 +362,20 @@ export interface NewsArticleDetail {
   translated?: boolean;
 }
 
+export interface ChatReplyRef {
+  id: number;
+  nickname: string;
+  message: string;
+  team_color?: string;
+}
+
 export interface ChatMessage {
   id: number;
   channel?: string;
   user_id?: number | null;
   nickname: string;
   message: string;
+  reply_to?: ChatReplyRef | null;
   mode?: string;
   created_at?: string;
   time_wib?: string;
@@ -586,6 +594,8 @@ export interface F1TyresResponse {
 }
 
 export interface F1TelemetrySample {
+  t?: number;
+  offset?: number;
   speed?: number;
   rpm?: number;
   gear?: number;
@@ -599,6 +609,8 @@ export interface F1DriverTelemetryTrace {
   code?: string;
   max_speed?: number;
   sample_count?: number;
+  window_start?: number;
+  window_end?: number;
   samples?: F1TelemetrySample[];
 }
 
@@ -827,9 +839,23 @@ export interface MotoGpCircuitInfo {
   right_corners?: number;
 }
 
+export interface MotoGpTrackRiderPin {
+  pos?: number;
+  number?: string;
+  short?: string;
+  color?: string;
+  text_color?: string;
+  x: number;
+  y: number;
+  on_pit?: boolean;
+}
+
 export interface MotoGpTrackGeometry {
   points?: number[][];
   sector_indices?: number[];
+  real_osm?: boolean;
+  track_name?: string;
+  length_m?: number;
 }
 
 export interface MotoGpTimingRow {

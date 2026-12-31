@@ -140,7 +140,7 @@ export const App: React.FC = () => {
   const latestMotoGpPosRef = useRef(0);
 
   // Desktop Auto-Update state (/api/desktop/version?platform=windows)
-  const [appVersionName, setAppVersionName] = useState("1.2.0");
+  const [appVersionName, setAppVersionName] = useState("1.2.1");
   const [updateState, setUpdateState] = useState<AppUpdateUiState>({ kind: "idle" });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const dismissedUpdateCodeRef = useRef<number>(0);
@@ -1212,7 +1212,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSendChat = async (text: string) => {
+  const handleSendChat = async (text: string, replyToId?: number) => {
     const clean = text.trim();
     if (!clean) return;
     if (!user) {
@@ -1227,6 +1227,7 @@ export const App: React.FC = () => {
         channel: "broadcast",
         message: clean,
         mode,
+        reply_to_id: replyToId || 0,
       });
       if (res.item) {
         setChatMessages((cur) => {
@@ -1469,7 +1470,7 @@ export const App: React.FC = () => {
   );
 
   const handleSendMotoGpChat = useCallback(
-    async (message: string) => {
+    async (message: string, replyToId?: number) => {
       if (!userRef.current) {
         showToast("Masuk terlebih dahulu untuk mengirim pesan.");
         setShowAuthSheet(true);
@@ -1483,6 +1484,7 @@ export const App: React.FC = () => {
           channel: "motogp",
           message: clean,
           mode: "live",
+          reply_to_id: replyToId || 0,
         });
         if (res.item) {
           setMotogpChatMessages((cur) =>

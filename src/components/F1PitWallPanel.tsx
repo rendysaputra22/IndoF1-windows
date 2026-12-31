@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiCall } from "../lib/api";
 import {
   F1LiveStandingsResponse,
   F1RaceControlFullResponse,
   F1SectorsResponse,
   F1TelemetryResponse,
+  F1TelemetrySample,
   F1TyresResponse,
   TrackingSessionResponse,
   TrackingWindowResponse,
@@ -22,6 +23,45 @@ const PIT_TABS = [
   "Race Control",
 ] as const;
 
+function interpolateTelemetrySample(
+  samples: F1TelemetrySample[],
+  targetOffsetSec: number
+): F1TelemetrySample | null {
+  if (!samples || samples.length === 0) return null;
+  if (samples.length === 1) return samples[0];
+  const firstOff = samples[0].offset ?? 0;
+  const lastOff = samples[samples.length - 1].offset ?? 0;
+  if (targetOffsetSec <= firstOff) return samples[0];
+  if (targetOffsetSec >= lastOff) return samples[samples.length - 1];
+
+  // Binary search for sample bracketing targetOffsetSec
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if ((samples[mid].offset ?? 0) <= targetOffsetSec) lo = mid;
+    else hi = mid;
+  }
+  const s0 = samples[lo];
+  const s1 = samples[hi];
+  const o0 = s0.offset ?? 0;
+  const o1 = s1.offset ?? o0;
+  const span = Math.max(0.001, o1 - o0);
+  const t = Math.max(0, Math.min(1, (targetOffsetSec - o0) / span));
+
+  const lerp = (a?: number, b?: number) => (a ?? 0) + ((b ?? a ?? 0) - (a ?? 0)) * t;
+  return {
+    offset: targetOffsetSec,
+    speed: lerp(s0.speed, s1.speed),
+    rpm: Math.round(lerp(s0.rpm, s1.rpm)),
+    gear: t < 0.5 ? (s0.gear ?? 0) : (s1.gear ?? s0.gear ?? 0),
+    throttle: lerp(s0.throttle, s1.throttle),
+    brake: lerp(s0.brake, s1.brake),
+    drs: t < 0.5 ? (s0.drs ?? 0) : (s1.drs ?? 0),
+    drs_active: t < 0.5 ? Boolean(s0.drs_active) : Boolean(s1.drs_active),
+  };
+}
+
 export const F1PitWallPanel: React.FC<{
   session: TrackingSessionResponse;
   windowData: TrackingWindowResponse | null;
@@ -37,42 +77,84 @@ export const F1PitWallPanel: React.FC<{
   const [sectors, setSectors] = useState<F1SectorsResponse | null>(null);
   const [tyres, setTyres] = useState<F1TyresResponse | null>(null);
   const [telemetry, setTelemetry] = useState<F1TelemetryResponse | null>(null);
+  const [liveSample, setLiveSample] = useState<F1TelemetrySample | null>(null);
   const [liveStandings, setLiveStandings] = useState<F1LiveStandingsResponse | null>(null);
   const [raceControlFull, setRaceControlFull] = useState<F1RaceControlFullResponse | null>(null);
 
   const sessionKey = session.session_key || "";
   const currentLap = windowData?.current_lap ?? 0;
   const sessionYear = session.year || 2026;
+  const introSec = session.saved_intro_seconds ?? session.auto_intro_seconds ?? 0;
+
+  const telemetryRef = useRef(telemetry);
+  telemetryRef.current = telemetry;
+  const providerRef = useRef(liveVideoSecProvider);
+  providerRef.current = liveVideoSecProvider;
+  const fallbackRef = useRef(playbackOffsetSec);
+  fallbackRef.current = playbackOffsetSec;
+  const inflightTelRef = useRef(false);
+  const lastFetchedRangeRef = useRef<{ drv: string; start: number; end: number; ts: number }>({
+    drv: "",
+    start: -999,
+    end: -999,
+    ts: 0,
+  });
 
   // Reset cached insights when switching F1 sessions
   useEffect(() => {
     setSectors(null);
     setTyres(null);
     setTelemetry(null);
+    setLiveSample(null);
     setLiveStandings(null);
     setRaceControlFull(null);
     setSelectedDriver("");
+    lastFetchedRangeRef.current = { drv: "", start: -999, end: -999, ts: 0 };
   }, [sessionKey]);
 
+  const computeCurrentOffset = useCallback(() => {
+    const pSec = providerRef.current?.();
+    const raw = pSec && pSec > 0.5 ? pSec : fallbackRef.current;
+    return Math.max(0, raw - introSec);
+  }, [introSec]);
+
   const loadSection = useCallback(
-    async (section: string, driverOverride?: string) => {
+    async (section: string, driverOverride?: string, silent = false) => {
       if (!sessionKey) return;
-      setLoading(true);
+      if (!silent) setLoading(true);
       try {
         if (section === "telemetry") {
-          const drv = (
-            driverOverride ||
-            selectedDriver ||
-            windowData?.leaderboard?.[0]?.tla ||
-            "VER"
-          ).toUpperCase();
-          setSelectedDriver(drv);
-          const res = await apiCall<F1TelemetryResponse>("get_f1_telemetry", {
-            session_key: sessionKey,
-            driver: drv,
-            lap: currentLap,
-          });
-          setTelemetry(res);
+          if (inflightTelRef.current) return;
+          inflightTelRef.current = true;
+          try {
+            const drv = (
+              driverOverride ||
+              selectedDriver ||
+              windowData?.leaderboard?.[0]?.tla ||
+              "VER"
+            ).toUpperCase();
+            setSelectedDriver(drv);
+            const curOff = computeCurrentOffset();
+            const res = await apiCall<F1TelemetryResponse>("get_f1_telemetry", {
+              session_key: sessionKey,
+              driver: drv,
+              offset: curOff,
+              window: 38,
+              mode: "replay",
+            });
+            const tr = res.drivers ? Object.values(res.drivers)[0] : undefined;
+            if (tr?.samples && tr.samples.length > 0) {
+              const firstO = tr.window_start ?? tr.samples[0].offset ?? curOff;
+              const lastO = tr.window_end ?? tr.samples[tr.samples.length - 1].offset ?? curOff + 30;
+              lastFetchedRangeRef.current = { drv, start: firstO, end: lastO, ts: Date.now() };
+              setTelemetry(res);
+              setLiveSample(interpolateTelemetrySample(tr.samples, curOff));
+            } else {
+              setTelemetry(res);
+            }
+          } finally {
+            inflightTelRef.current = false;
+          }
         } else if (section === "tyres") {
           const res = await apiCall<F1TyresResponse>("get_f1_tyres", {
             session_key: sessionKey,
@@ -101,23 +183,53 @@ export const F1PitWallPanel: React.FC<{
       } catch {
         // silent fallback to existing state
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
-    [sessionKey, currentLap, sessionYear, selectedDriver, windowData?.leaderboard]
+    [sessionKey, currentLap, sessionYear, selectedDriver, windowData?.leaderboard, computeCurrentOffset]
   );
 
+  // Trigger fetch on tab change AND automatically when lap changes so NO Pit-Wall tab goes stale!
   useEffect(() => {
     if (pitTab === 1) loadSection("telemetry");
-    else if (pitTab === 2) loadSection("tyres");
-    else if (pitTab === 3) loadSection("sectors");
-    else if (pitTab === 4) loadSection("standings");
-    else if (pitTab === 5) loadSection("race_control");
-  }, [pitTab, sessionKey]);
+    else if (pitTab === 2) loadSection("tyres", undefined, Boolean(tyres));
+    else if (pitTab === 3) loadSection("sectors", undefined, Boolean(sectors));
+    else if (pitTab === 4) loadSection("standings", undefined, Boolean(liveStandings));
+    else if (pitTab === 5) loadSection("race_control", undefined, Boolean(raceControlFull));
+  }, [pitTab, sessionKey, currentLap]);
+
+  // 20fps Video-Synced Real-Time Telemetry Playback Loop + Automatic Rolling Buffer Prefetch!
+  useEffect(() => {
+    if (pitTab !== 1 || !sessionKey) return;
+    const iv = window.setInterval(() => {
+      const curOff = computeCurrentOffset();
+      const tr = telemetryRef.current?.drivers
+        ? Object.values(telemetryRef.current.drivers)[0]
+        : undefined;
+      if (tr?.samples && tr.samples.length > 0) {
+        const interp = interpolateTelemetrySample(tr.samples, curOff);
+        if (interp) setLiveSample(interp);
+      }
+      const rng = lastFetchedRangeRef.current;
+      const needsRefetch =
+        !rng.drv ||
+        curOff < rng.start - 1.5 ||
+        curOff > rng.end - 7.0 ||
+        (Date.now() - rng.ts > 25000 && (!tr?.samples || tr.samples.length === 0));
+      if (needsRefetch && !inflightTelRef.current) {
+        loadSection("telemetry", selectedDriver || undefined, true);
+      }
+    }, 50); // 20 Hz smooth speedometer, throttle, brake, gear & RPM updates
+    return () => window.clearInterval(iv);
+  }, [pitTab, sessionKey, selectedDriver, computeCurrentOffset, loadSection]);
 
   const driversList = windowData?.leaderboard || [];
   const activeTrace = telemetry?.drivers ? Object.values(telemetry.drivers)[0] : undefined;
-  const latestSample = activeTrace?.samples?.[activeTrace.samples.length - 1];
+  const shownSample =
+    liveSample ??
+    (activeTrace?.samples?.length
+      ? interpolateTelemetrySample(activeTrace.samples, computeCurrentOffset())
+      : null);
   const rcMessages =
     raceControlFull?.messages && raceControlFull.messages.length > 0
       ? raceControlFull.messages
@@ -185,15 +297,22 @@ export const F1PitWallPanel: React.FC<{
         </>
       )}
 
-      {/* Tab 1: Driver Telemetry Inspector */}
+      {/* Tab 1: Real-Time 20Hz Video-Synced Driver Telemetry Inspector */}
       {pitTab === 1 && (
         <SolidTelemetryCard padding={10}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div
-              className="font-mono-tech"
-              style={{ fontSize: 10, fontWeight: 700, letterSpacing: "1px", color: "#888A94" }}
-            >
-              DRIVER TELEMETRY INSPECTOR
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div
+                className="font-mono-tech"
+                style={{ fontSize: 10, fontWeight: 700, letterSpacing: "1px", color: "#888A94" }}
+              >
+                DRIVER TELEMETRY · REAL-TIME SYNC
+              </div>
+              {shownSample && (
+                <span className="font-mono-tech" style={{ fontSize: 9.5, color: "#22C55E", fontWeight: 700 }}>
+                  LIVE 20Hz
+                </span>
+              )}
             </div>
             {driversList.length > 0 && (
               <div
@@ -208,7 +327,10 @@ export const F1PitWallPanel: React.FC<{
                     <button
                       key={tla}
                       type="button"
-                      onClick={() => loadSection("telemetry", tla)}
+                      onClick={() => {
+                        lastFetchedRangeRef.current = { drv: "", start: -999, end: -999, ts: 0 };
+                        loadSection("telemetry", tla);
+                      }}
                       className="font-mono-tech tactile"
                       style={{
                         borderRadius: 6,
@@ -230,37 +352,37 @@ export const F1PitWallPanel: React.FC<{
 
             {loading && !activeTrace ? (
               <div style={{ fontSize: 12, color: "#A4A6B0", padding: "12px 0" }}>
-                Memuat sampel telemetri pembalap...
+                Memuat telemetri real-time pembalap...
               </div>
-            ) : !activeTrace || !latestSample ? (
+            ) : !activeTrace || !shownSample ? (
               <div style={{ fontSize: 12, color: "#A4A6B0" }}>
-                Pilih pembalap di atas untuk melihat Speed, RPM, Gear, Throttle, Brake, dan DRS.
+                Pilih pembalap di atas untuk melihat Speed, RPM, Gear, Throttle, Brake, dan DRS secara real-time.
               </div>
             ) : (
               <>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
-                  <MetricTile label="SPEED" value={`${Math.round(latestSample.speed ?? 0)} km/h`} />
-                  <MetricTile label="GEAR" value={`G${latestSample.gear ?? 0}`} />
-                  <MetricTile label="RPM" value={`${latestSample.rpm ?? 0}`} />
+                  <MetricTile label="SPEED" value={`${Math.round(shownSample.speed ?? 0)} km/h`} />
+                  <MetricTile label="GEAR" value={`G${shownSample.gear ?? 0}`} />
+                  <MetricTile label="RPM" value={`${shownSample.rpm ?? 0}`} />
                   <MetricTile
                     label="DRS"
-                    value={latestSample.drs_active ? "OPEN" : "OFF"}
-                    accent={latestSample.drs_active ? "#22C55E" : "#888A94"}
+                    value={shownSample.drs_active ? "OPEN" : "OFF"}
+                    accent={shownSample.drs_active ? "#22C55E" : "#888A94"}
                   />
                 </div>
                 <TelemetryProgressBar
-                  label="THROTTLE"
-                  pct={Math.max(0, Math.min(100, latestSample.throttle ?? 0))}
+                  label="THROTTLE (GAS)"
+                  pct={Math.max(0, Math.min(100, shownSample.throttle ?? 0))}
                   color="#22C55E"
                 />
                 <TelemetryProgressBar
-                  label="BRAKE"
-                  pct={Math.max(0, Math.min(100, latestSample.brake ?? 0))}
+                  label="BRAKE (REM)"
+                  pct={Math.max(0, Math.min(100, shownSample.brake ?? 0))}
                   color="#FF241E"
                 />
                 <div className="font-mono-tech" style={{ fontSize: 10, color: "#888A94" }}>
-                  Top Speed: {Math.round(activeTrace.max_speed ?? 0)} km/h ·{" "}
-                  {activeTrace.sample_count ?? activeTrace.samples?.length ?? 0} sampel
+                  Top Speed Buffer: {Math.round(activeTrace.max_speed ?? 0)} km/h ·{" "}
+                  {activeTrace.sample_count ?? activeTrace.samples?.length ?? 0} sampel (3.7Hz interpolated)
                 </div>
               </>
             )}
@@ -677,7 +799,14 @@ const TelemetryProgressBar: React.FC<{ label: string; pct: number; color: string
         overflow: "hidden",
       }}
     >
-      <div style={{ width: `${pct}%`, height: "100%", background: color }} />
+      <div
+        style={{
+          width: `${pct}%`,
+          height: "100%",
+          background: color,
+          transition: "width 50ms linear",
+        }}
+      />
     </div>
   </div>
 );
