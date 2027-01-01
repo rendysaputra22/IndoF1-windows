@@ -10,6 +10,7 @@ import {
   parseHexColor,
 } from "../lib/types";
 import { SolidTelemetryCard, TelemetryEqualizerBars } from "./LiquidGlass";
+import { TyreWheelIcon } from "./TyreIcon";
 
 function interpolateDriversAtOffset(
   windowData: TrackingWindowResponse | null,
@@ -519,15 +520,16 @@ export const TimingTowerList: React.FC<{
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: 3,
+                      gap: 4,
                       fontSize: 9,
                       fontWeight: 700,
-                      background: `${tyreCol}22`,
-                      borderRadius: 4,
-                      padding: "1px 5px",
+                      background: "#0B0C0F",
+                      border: `1px solid ${tyreCol}66`,
+                      borderRadius: 5,
+                      padding: "2px 5px",
                     }}
                   >
-                    <span style={{ color: tyreCol }}>{row.tyre_short}</span>
+                    <TyreWheelIcon compound={row.tyre || row.tyre_short} size={15} />
                     {row.tyre_life != null && row.tyre_life > 0 && (
                       <span style={{ color: "#A4A6B0", fontWeight: 500 }}>L{row.tyre_life}</span>
                     )}

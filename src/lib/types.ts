@@ -53,6 +53,9 @@ export interface UserProfile {
   has_google?: boolean;
   avatar_url?: string;
   bio?: string;
+  is_chat_muted?: boolean;
+  chat_mute_reason?: string;
+  chat_mute_remaining_sec?: number;
 }
 
 export interface PublicUser {
@@ -369,6 +372,48 @@ export interface ChatReplyRef {
   team_color?: string;
 }
 
+export interface ChatStickerRef {
+  id: string;
+  pack?: string;
+  label?: string;
+  url: string;
+}
+
+export interface ChatStickerPack {
+  id: string;
+  name: string;
+  color: string;
+  count?: number;
+  items: ChatStickerRef[];
+}
+
+export interface ChatStickersResponse {
+  ok?: boolean;
+  cooldown_seconds?: number;
+  packs?: ChatStickerPack[];
+}
+
+export interface ImsaNextRace {
+  name?: string;
+  circuit?: string;
+  country?: string;
+  date_label?: string;
+  target_iso?: string;
+  target_epoch?: number;
+  remaining_seconds?: number;
+}
+
+export interface ImsaStatusResponse {
+  ok?: boolean;
+  configured?: boolean;
+  online?: boolean;
+  available?: boolean;
+  stream_url?: string;
+  youtube_url?: string;
+  next_race?: ImsaNextRace;
+  error?: string;
+}
+
 export interface ChatMessage {
   id: number;
   channel?: string;
@@ -376,6 +421,7 @@ export interface ChatMessage {
   nickname: string;
   message: string;
   reply_to?: ChatReplyRef | null;
+  sticker?: ChatStickerRef | null;
   mode?: string;
   created_at?: string;
   time_wib?: string;

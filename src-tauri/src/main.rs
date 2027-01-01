@@ -283,11 +283,15 @@ fn dispatch_api(
                 .map_err(|e| e.to_string())?,
         ),
         "viewer_heartbeat" => parse_raw(
-            core.viewer_heartbeat(str_p(params, "mode"), &session.viewer_id())
-                .map_err(|e| e.to_string())?,
+            core.viewer_heartbeat(
+                str_p(params, "mode"),
+                &session.viewer_id(),
+                str_p(params, "stream_key"),
+            )
+            .map_err(|e| e.to_string())?,
         ),
         "viewer_leave" => {
-            let _ = core.viewer_leave(&session.viewer_id());
+            let _ = core.viewer_leave(&session.viewer_id(), str_p(params, "stream_key"));
             Ok(serde_json::json!({ "ok": true }))
         }
         "get_years" => parse_raw(core.get_years().map_err(|e| e.to_string())?),
@@ -374,14 +378,36 @@ fn dispatch_api(
             )
             .map_err(|e| e.to_string())?,
         ),
+        "get_chat_stickers" => parse_raw(
+            core.get_chat_stickers().map_err(|e| e.to_string())?,
+        ),
         "send_chat" => parse_raw(
             core.send_chat(
                 str_p(params, "channel"),
                 str_p(params, "message"),
                 str_p(params, "mode"),
                 i64_p(params, "reply_to_id", 0),
+                str_p(params, "sticker_id"),
             )
             .map_err(|e| e.to_string())?,
+        ),
+        "admin_mute_user" => parse_raw(
+            core.admin_mute_user(
+                i64_p(params, "user_id", 0),
+                i64_p(params, "duration_minutes", 30),
+                str_p(params, "reason"),
+            )
+            .map_err(|e| e.to_string())?,
+        ),
+        "get_imsa_status" => parse_raw(
+            core.get_imsa_status().map_err(|e| e.to_string())?,
+        ),
+        "admin_set_imsa_source" => parse_raw(
+            core.admin_set_imsa_source(str_p(params, "youtube_url"))
+                .map_err(|e| e.to_string())?,
+        ),
+        "admin_stop_imsa_source" => parse_raw(
+            core.admin_stop_imsa_source().map_err(|e| e.to_string())?,
         ),
         "search_users" => parse_raw(
             core.search_users(str_p(params, "query"))
@@ -525,6 +551,8 @@ fn dispatch_api(
             let offset = f64_p(params, "offset", 0.0);
             let dur = f64_p(params, "duration", 0.0);
             let mode = str_p(params, "mode");
+            let replay_name = str_p(params, "replay_name");
+            let replay_year = i64_p(params, "replay_year", 0);
             let mut qs: Vec<String> = Vec::new();
             if offset > 0.0 {
                 qs.push(format!("offset={offset:.1}"));
@@ -534,6 +562,12 @@ fn dispatch_api(
             }
             if !mode.is_empty() {
                 qs.push(format!("mode={}", url_encode_simple(mode)));
+            }
+            if !replay_name.is_empty() {
+                qs.push(format!("replay_name={}", url_encode_simple(replay_name)));
+            }
+            if replay_year > 2000 {
+                qs.push(format!("replay_year={replay_year}"));
             }
             let path = if qs.is_empty() {
                 "/api/motogp/live-timing".to_string()

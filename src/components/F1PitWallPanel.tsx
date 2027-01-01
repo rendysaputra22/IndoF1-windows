@@ -12,6 +12,7 @@ import {
   parseHexColor,
 } from "../lib/types";
 import { SolidTelemetryCard } from "./LiquidGlass";
+import { TyreWheelIcon } from "./TyreIcon";
 import { CircuitTelemetryCanvas, RaceControlStrip, TimingTowerList } from "./TelemetryMap";
 
 const PIT_TABS = [
@@ -452,9 +453,10 @@ export const F1PitWallPanel: React.FC<{
                         {h && (
                           <span
                             className="font-mono-tech"
-                            style={{ fontSize: 10, fontWeight: 700, color: hCol }}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 10, fontWeight: 700, color: hCol }}
                           >
-                            {h.compound} L{h.laps_on_tyre ?? 0} · {h.health ?? 0}%
+                            <TyreWheelIcon compound={h.compound} size={16} />
+                            L{h.laps_on_tyre ?? 0} · {h.health ?? 0}%
                           </span>
                         )}
                       </div>

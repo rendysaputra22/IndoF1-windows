@@ -3,6 +3,8 @@ import {
   ArrowRight,
   BarChart3,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Crown,
   Film,
@@ -12,6 +14,7 @@ import {
   Play,
   ShieldCheck,
   Tv,
+  Users,
   X,
 } from "lucide-react";
 import { proxyMediaUrl } from "../lib/api";
@@ -20,6 +23,7 @@ import {
   AppTab,
   AutoBroadcastResponse,
   F1_TEAMS_LIST,
+  ImsaStatusResponse,
   LeaderboardResponse,
   MotoGpStatusInfo,
   NewsArticleDetail,
@@ -43,6 +47,7 @@ interface HomeScreenProps {
   announcementDismissed: boolean;
   autoData: AutoBroadcastResponse | null;
   motogpStatus: MotoGpStatusInfo | null;
+  imsaStatus?: ImsaStatusResponse | null;
   schedule: ScheduleResponse | null;
   viewerCount: number;
   statsYear: number;
@@ -56,6 +61,8 @@ interface HomeScreenProps {
   articleTranslated: boolean;
   onWatchLive: () => void;
   onOpenMotoGp: () => void;
+  onOpenImsa?: () => void;
+  onOpenNobar?: () => void;
   onOpenTab: (tab: AppTab) => void;
   onOpenDonate: () => void;
   onOpenDeveloper: () => void;
@@ -73,6 +80,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   announcementDismissed,
   autoData,
   motogpStatus,
+  imsaStatus,
   schedule,
   viewerCount,
   statsYear,
@@ -86,6 +94,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   articleTranslated,
   onWatchLive,
   onOpenMotoGp,
+  onOpenImsa,
+  onOpenNobar,
   onOpenTab,
   onOpenDonate,
   onOpenDeveloper,
@@ -210,13 +220,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       </div>
 
-      {/* Seri Motorsport Banner Showcase (directly above Akses Cepat: Uploaded MotoGP & IMSA Logos) */}
+      {/* Seri Motorsport Infinite Auto-Sliding Card Carousel (MotoGP -> IMSA -> FIA WEC Locked) */}
       <MotorsportSeriesShowcase
         motogpStatus={motogpStatus}
+        imsaStatus={imsaStatus || null}
         onOpenMotoGp={onOpenMotoGp}
+        onOpenImsa={() => onOpenImsa?.()}
       />
 
-      {/* Quick Access 4-Column Desktop Grid */}
+      {/* Quick Access Grid + Nobar Privat */}
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div className="font-display" style={{ fontWeight: 700, fontSize: 19, color: "#F4F4F5" }}>
           Akses Cepat
@@ -245,6 +257,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             subtitle="Kalender WIB"
             icon={<Calendar size={19} color="#C8AC78" />}
             onClick={() => onOpenTab("SCHEDULE")}
+          />
+          <QuickAccessTile
+            title="Nobar Privat"
+            subtitle="Ruang bareng Live & Replay"
+            icon={<Users size={19} color="#C8AC78" />}
+            onClick={() => onOpenNobar?.()}
           />
         </div>
       </div>
@@ -1198,8 +1216,21 @@ const QuickAccessTile: React.FC<{
 
 const MotorsportSeriesShowcase: React.FC<{
   motogpStatus: MotoGpStatusInfo | null;
+  imsaStatus: ImsaStatusResponse | null;
   onOpenMotoGp: () => void;
-}> = ({ motogpStatus, onOpenMotoGp }) => {
+  onOpenImsa: () => void;
+}> = ({ motogpStatus, imsaStatus, onOpenMotoGp, onOpenImsa }) => {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const id = window.setInterval(() => {
+      setActiveIdx((cur) => (cur + 1) % 3);
+    }, 4200);
+    return () => window.clearInterval(id);
+  }, [paused]);
+
   const motogpOnline = Boolean(motogpStatus?.available || motogpStatus?.online);
   const variantCount = motogpStatus?.variants?.length || 0;
   const motogpSubtitle = motogpOnline
@@ -1207,159 +1238,221 @@ const MotorsportSeriesShowcase: React.FC<{
       ? `Stream Replay & Live TV (${variantCount} kualitas), Live Chat, dan Live Timing`
       : "Stream Replay & Live TV langsung, Live Chat, dan Live Timing"
     : "Auto-Replay Simulcast, Arsip Replays, Live Chat, dan Live Timing";
+  const imsaLive = Boolean(imsaStatus?.online && imsaStatus?.available);
+
+  const step = (delta: number) => setActiveIdx((cur) => (cur + delta + 3) % 3);
+
+  const cards = [
+    {
+      key: "motogp",
+      img: "/img/series_motogp.webp",
+      alt: "Banner Logo MotoGP",
+      bg: "#050507",
+      border: motogpOnline ? "rgba(225,6,0,0.58)" : "rgba(255,255,255,0.12)",
+      badge: motogpOnline ? "LIVE & REPLAY" : "REPLAY & TIMING",
+      badgeBg: motogpOnline ? "#E10600" : "rgba(27,30,38,0.9)",
+      badgeColor: "#FFFFFF",
+      title: "MotoGP World Championship",
+      subtitle: motogpSubtitle,
+      cta: "Tonton",
+      locked: false,
+      onClick: onOpenMotoGp,
+    },
+    {
+      key: "imsa",
+      img: "/img/series_imsa.webp",
+      alt: "Banner Logo IMSA",
+      bg: "#1E222B",
+      border: imsaLive ? "rgba(225,6,0,0.65)" : "rgba(200,172,120,0.45)",
+      badge: imsaLive ? "LIVE STREAM" : "RACE 30 JAN 2027",
+      badgeBg: imsaLive ? "#E10600" : "rgba(20,18,13,0.90)",
+      badgeColor: imsaLive ? "#FFFFFF" : "#C8AC78",
+      title: "WeatherTech SportsCar Championship",
+      subtitle: imsaLive
+        ? "Siaran langsung IMSA aktif · Klik untuk menonton"
+        : "GTP · LMP2 · GTD Pro · Countdown 30 Jan 2027 & Live Stream",
+      cta: "Buka IMSA",
+      locked: false,
+      onClick: onOpenImsa,
+    },
+    {
+      key: "wec",
+      img: "/img/series_wec.webp",
+      alt: "Banner Logo FIA WEC",
+      bg: "#FDFDFD",
+      border: "rgba(255,255,255,0.14)",
+      badge: "TERKUNCI · NEXT UPDATE",
+      badgeBg: "rgba(16,18,24,0.92)",
+      badgeColor: "#C8AC78",
+      title: "FIA World Endurance Championship",
+      subtitle: "Hypercar · LMGT3 · Segera hadir di update berikutnya",
+      cta: "",
+      locked: true,
+      onClick: undefined,
+    },
+  ];
+
+  // Arrange circularly: [prev, active, next] so sliding feels continuous & looping
+  const orderedIndices = [(activeIdx + 2) % 3, activeIdx, (activeIdx + 1) % 3];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 12 }}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div className="font-display" style={{ fontWeight: 700, fontSize: 19, color: "#F4F4F5" }}>
           Seri Motorsport
         </div>
-        <span className="font-mono-tech" style={{ fontSize: 11, fontWeight: 600, color: "#888A94" }}>
-          MOTOGP · IMSA
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="font-mono-tech" style={{ fontSize: 11, fontWeight: 600, color: "#888A94" }}>
+            0{activeIdx + 1} / 03 · MOTOGP · IMSA · WEC
+          </span>
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            className="tactile"
+            title="Sebelumnya"
+            style={{ width: 28, height: 28, borderRadius: 7, background: "#14161D", border: "1px solid rgba(255,255,255,0.1)", color: "#F4F4F5", display: "grid", placeItems: "center" }}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => step(1)}
+            className="tactile"
+            title="Berikutnya"
+            style={{ width: 28, height: 28, borderRadius: 7, background: "#14161D", border: "1px solid rgba(255,255,255,0.1)", color: "#F4F4F5", display: "grid", placeItems: "center" }}
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
       </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-          gap: 14,
-        }}
-      >
-        {/* Slide 1: MotoGP (Official Uploaded 2025 MotoGP Logo Banner) */}
-        <div
-          onClick={onOpenMotoGp}
-          className="tactile"
-          style={{
-            position: "relative",
-            height: 210,
-            borderRadius: 16,
-            overflow: "hidden",
-            background: "#050507",
-            border: `1px solid ${motogpOnline ? "rgba(225,6,0,0.55)" : "rgba(255,255,255,0.10)"}`,
-            cursor: "pointer",
-          }}
-        >
-          <img
-            src="/img/series_motogp.webp"
-            alt="Banner Logo MotoGP"
-            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background:
-                "linear-gradient(180deg, rgba(5,5,7,0.0) 0%, rgba(5,5,7,0.20) 52%, rgba(5,5,7,0.95) 100%)",
-              padding: "12px 16px",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <span
-                className="font-mono-tech"
+      {/* Circular Auto-Sliding 3-Card Deck */}
+      <div style={{ display: "grid", gridTemplateColumns: "0.85fr 1.35fr 0.85fr", gap: 12, alignItems: "center" }}>
+        {orderedIndices.map((idx, slot) => {
+          const c = cards[idx];
+          const isCenter = slot === 1;
+          return (
+            <div
+              key={c.key}
+              onClick={() => {
+                if (!isCenter) {
+                  setActiveIdx(idx);
+                } else if (!c.locked && c.onClick) {
+                  c.onClick();
+                }
+              }}
+              className={c.locked && isCenter ? "" : "tactile"}
+              style={{
+                position: "relative",
+                height: isCenter ? 220 : 186,
+                borderRadius: 16,
+                overflow: "hidden",
+                background: c.bg,
+                border: `1px solid ${isCenter ? c.border : "rgba(255,255,255,0.08)"}`,
+                opacity: isCenter ? 1 : 0.72,
+                cursor: c.locked && isCenter ? "default" : "pointer",
+                transition: "all 0.35s ease",
+              }}
+            >
+              <img
+                src={c.img}
+                alt={c.alt}
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+              <div
                 style={{
-                  borderRadius: 6,
-                  background: motogpOnline ? "#E10600" : "rgba(27,30,38,0.88)",
-                  color: "#FFFFFF",
-                  padding: "4px 9px",
-                  fontSize: 10,
-                  fontWeight: 700,
+                  position: "absolute",
+                  inset: 0,
+                  background:
+                    "linear-gradient(180deg, rgba(5,5,7,0.12) 0%, rgba(5,5,7,0.32) 52%, rgba(5,5,7,0.95) 100%)",
+                  padding: isCenter ? "12px 16px" : "10px 12px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
                 }}
               >
-                {motogpOnline ? "LIVE & REPLAY" : "REPLAY & TIMING"}
-              </span>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div className="line-clamp-1" style={{ fontSize: 12.5, fontWeight: 500, color: "#E4E6ED" }}>
-                  {motogpSubtitle}
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <span
+                    className="font-mono-tech"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      borderRadius: 6,
+                      background: c.badgeBg,
+                      border: "1px solid rgba(255,255,255,0.14)",
+                      color: c.badgeColor,
+                      padding: "4px 8px",
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {c.locked && <Lock size={10} />}
+                    {c.badge}
+                  </span>
                 </div>
-                <div className="font-mono-tech" style={{ fontSize: 10.5, color: "#B4B9C6", marginTop: 2 }}>
-                  MotoGP · Moto2 · Moto3
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 10 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="font-display line-clamp-1" style={{ fontSize: isCenter ? 15 : 13, fontWeight: 700, color: "#FFFFFF" }}>
+                      {c.title}
+                    </div>
+                    {isCenter && (
+                      <div className="line-clamp-1" style={{ fontSize: 11.5, color: "#D6DAE4", marginTop: 2 }}>
+                        {c.subtitle}
+                      </div>
+                    )}
+                  </div>
+                  {isCenter && !c.locked && c.cta && (
+                    <span
+                      className="font-display"
+                      style={{
+                        borderRadius: 8,
+                        background: "#E10600",
+                        color: "#FFFFFF",
+                        padding: "7px 13px",
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Play size={13} color="#FFF" fill="#FFF" />
+                      {c.cta}
+                    </span>
+                  )}
                 </div>
               </div>
-              <span
-                className="font-display"
-                style={{
-                  borderRadius: 8,
-                  background: "#E10600",
-                  color: "#FFFFFF",
-                  padding: "8px 14px",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  flexShrink: 0,
-                }}
-              >
-                <Play size={14} color="#FFF" fill="#FFF" />
-                Tonton
-              </span>
             </div>
-          </div>
-        </div>
+          );
+        })}
+      </div>
 
-        {/* Slide 2: IMSA (Official Uploaded IMSA Logo Banner, honest non-interactive Coming Soon) */}
-        {/* TODO: Wire IMSA stream & timing screen once IMSA upstream feed is ready. */}
-        <div
-          style={{
-            position: "relative",
-            height: 210,
-            borderRadius: 16,
-            overflow: "hidden",
-            background: "#1E222B",
-            border: "1px solid rgba(200,172,120,0.35)",
-          }}
-        >
-          <img
-            src="/img/series_imsa.webp"
-            alt="Banner Logo IMSA"
-            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              background:
-                "linear-gradient(180deg, rgba(5,5,7,0.0) 0%, rgba(5,5,7,0.25) 58%, rgba(5,5,7,0.92) 100%)",
-              padding: "12px 16px",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <span
-                className="font-mono-tech"
-                style={{
-                  borderRadius: 6,
-                  background: "rgba(20,18,13,0.90)",
-                  border: "1px solid rgba(200,172,120,0.45)",
-                  color: "#C8AC78",
-                  padding: "4px 9px",
-                  fontSize: 10,
-                  fontWeight: 700,
-                }}
-              >
-                COMING SOON
-              </span>
-            </div>
-
-            <div>
-              <div className="font-display line-clamp-1" style={{ fontSize: 14.5, fontWeight: 700, color: "#FFFFFF" }}>
-                WeatherTech SportsCar Championship
-              </div>
-              <div className="font-mono-tech line-clamp-1" style={{ fontSize: 10.5, color: "#D6DAE4", marginTop: 2 }}>
-                GTP · LMP2 · GTD Pro · Segera hadir di INDOF1
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Pagination indicator pills */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 6 }}>
+        {[0, 1, 2].map((i) => {
+          const active = activeIdx === i;
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setActiveIdx(i)}
+              style={{
+                height: 4,
+                width: active ? 24 : 8,
+                borderRadius: 99,
+                background: active ? (i === 0 ? "#E10600" : i === 1 ? "#C8AC78" : "#38BDF8") : "rgba(255,255,255,0.16)",
+                transition: "all 0.25s ease",
+              }}
+            />
+          );
+        })}
       </div>
     </div>
   );

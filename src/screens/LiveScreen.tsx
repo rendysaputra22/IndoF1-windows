@@ -6,13 +6,16 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Smile,
   Video,
+  VolumeX,
   X,
 } from "lucide-react";
 import { proxyMediaUrl } from "../lib/api";
 import {
   AutoBroadcastResponse,
   ChatMessage,
+  ChatStickerPack,
   LiveStreamChoice,
   ResolvedLiveStream,
   ScheduleResponse,
@@ -37,7 +40,6 @@ import {
 } from "../components/TelemetryMap";
 import { F1PitWallPanel } from "../components/F1PitWallPanel";
 import { VipHudBadgeButton, VipLiveTrackingOverlay } from "../components/VipLiveTrackingOverlay";
-import { VipNobarPanel } from "../components/VipNobarPanel";
 
 interface LiveScreenProps {
   user: UserProfile | null;
@@ -50,6 +52,8 @@ interface LiveScreenProps {
   viewerCount: number;
   chatMessages: ChatMessage[];
   chatSending: boolean;
+  chatStickerPacks?: ChatStickerPack[];
+  chatCooldownSec?: number;
   trackingSession: TrackingSessionResponse | null;
   trackingWindow: TrackingWindowResponse | null;
   trackingLoading: boolean;
@@ -63,7 +67,8 @@ interface LiveScreenProps {
   onExitMiniOverlay: (pause?: boolean) => void;
   onSelectSource: (choice: LiveStreamChoice) => void;
   onRefreshBroadcast: () => void;
-  onSendChat: (text: string, replyToId?: number) => void;
+  onSendChat: (text: string, replyToId?: number, stickerId?: string) => void;
+  onMuteUser?: (userId: number, durationMinutes: number, reason: string) => void;
   onRequireLogin: () => void;
   onOpenReplays: () => void;
   onPlaybackPosition: (sec: number) => void;
@@ -82,6 +87,8 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
   viewerCount,
   chatMessages,
   chatSending,
+  chatStickerPacks = [],
+  chatCooldownSec = 0,
   trackingSession,
   trackingWindow,
   trackingLoading,
@@ -96,6 +103,7 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
   onSelectSource,
   onRefreshBroadcast,
   onSendChat,
+  onMuteUser,
   onRequireLogin,
   onOpenReplays,
   onPlaybackPosition,
@@ -110,6 +118,8 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
   const [syncAdjustSec, setSyncAdjustSec] = useState(0);
   const [chatDraft, setChatDraft] = useState("");
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const [stickerPackIdx, setStickerPackIdx] = useState(0);
   const [playbackPos, setPlaybackPos] = useState(0);
   const [playingRadioKey, setPlayingRadioKey] = useState<string | null>(null);
   const [incomingRadioAlert, setIncomingRadioAlert] = useState<TeamRadioItem | null>(null);
@@ -251,8 +261,9 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
       onRequireLogin();
       return;
     }
+    if (chatCooldownSec > 0) return;
     if (chatDraft.trim()) {
-      onSendChat(chatDraft, replyTarget?.id);
+      onSendChat(chatDraft, replyTarget?.id, undefined);
       setChatDraft("");
       setReplyTarget(null);
     }
@@ -823,8 +834,8 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
         }}
       >
         <GlassSegmentTabBar
-          tabs={["Live Chat", "Track Radar", "Team Radio", "Nobar VIP"]}
-          selectedIndex={subTab}
+          tabs={["Live Chat", "Track Radar", "Team Radio"]}
+          selectedIndex={Math.min(subTab, 2)}
           onSelect={setSubTab}
         />
 
@@ -851,7 +862,12 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
               ) : (
                 [...chatMessages].reverse().map((msg) => (
                   <React.Fragment key={msg.id}>
-                    <ChatBubbleRow msg={msg} onReply={setReplyTarget} />
+                    <ChatBubbleRow
+                      msg={msg}
+                      isViewerAdmin={Boolean(user?.is_admin)}
+                      onReply={setReplyTarget}
+                      onMute={onMuteUser}
+                    />
                     <div style={{ height: 1, background: "rgba(255,255,255,0.08)" }} />
                   </React.Fragment>
                 ))
@@ -862,31 +878,119 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
               <ReplyPreviewBar target={replyTarget} onCancel={() => setReplyTarget(null)} />
             )}
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            {stickerPickerOpen && chatStickerPacks.length > 0 && (
+              <div
+                style={{
+                  borderRadius: 10,
+                  background: "#0B0C0F",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  padding: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                  {chatStickerPacks.map((p, idx) => {
+                    const sel = idx === Math.min(stickerPackIdx, chatStickerPacks.length - 1);
+                    const col = parseHexColor(p.color, "#E10600");
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setStickerPackIdx(idx)}
+                        className="tactile font-mono-tech"
+                        style={{
+                          borderRadius: 6,
+                          padding: "4px 8px",
+                          fontSize: 10,
+                          fontWeight: 700,
+                          background: sel ? `${col}33` : "#15171F",
+                          border: `1px solid ${sel ? col : "rgba(255,255,255,0.08)"}`,
+                          color: sel ? "#FFF" : "#A4A6B0",
+                        }}
+                      >
+                        {p.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, maxHeight: 170, overflowY: "auto" }}>
+                  {(chatStickerPacks[Math.min(stickerPackIdx, chatStickerPacks.length - 1)]?.items || []).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      disabled={chatSending || chatCooldownSec > 0}
+                      onClick={() => {
+                        if (!user) {
+                          onRequireLogin();
+                          return;
+                        }
+                        onSendChat("", replyTarget?.id, st.id);
+                        setReplyTarget(null);
+                        setStickerPickerOpen(false);
+                      }}
+                      className="tactile"
+                      style={{
+                        height: 60,
+                        borderRadius: 7,
+                        overflow: "hidden",
+                        background: "#15171F",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        padding: 2,
+                      }}
+                    >
+                      <img src={proxyMediaUrl(st.url)} alt={st.label || "Stiker"} style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 5 }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <button
+                type="button"
+                onClick={() => setStickerPickerOpen((o) => !o)}
+                className="tactile"
+                title="Stiker F1"
+                style={{
+                  width: 42,
+                  height: 44,
+                  borderRadius: 10,
+                  background: stickerPickerOpen ? "rgba(200,172,120,0.18)" : "#101216",
+                  border: `1px solid ${stickerPickerOpen ? "#C8AC78" : "rgba(255,255,255,0.10)"}`,
+                  color: stickerPickerOpen ? "#C8AC78" : "#A4A6B0",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Smile size={18} />
+              </button>
               <input
                 className="indof1-input"
                 value={chatDraft}
                 onChange={(e) => setChatDraft(e.target.value.slice(0, 280))}
                 onKeyDown={(e) => e.key === "Enter" && handleSendChat()}
-                placeholder={user ? "Tulis pesan di Live Chat..." : "Masuk untuk ikut Live Chat"}
+                placeholder={!user ? "Masuk untuk ikut Live Chat" : chatCooldownSec > 0 ? `Jeda anti-spam: ${chatCooldownSec} dtk...` : "Tulis pesan di Live Chat..."}
               />
               <button
                 type="button"
-                disabled={chatSending}
+                disabled={chatSending || chatCooldownSec > 0}
                 onClick={handleSendChat}
                 className="tactile"
                 style={{
                   width: 44,
                   height: 44,
                   borderRadius: 10,
-                  background: "#E10600",
+                  background: chatCooldownSec > 0 ? "#242731" : "#E10600",
                   color: "#FFFFFF",
                   display: "grid",
                   placeItems: "center",
                   flexShrink: 0,
                 }}
               >
-                <Send size={17} />
+                {chatCooldownSec > 0 ? <span className="font-mono-tech" style={{ fontSize: 11 }}>{chatCooldownSec}s</span> : <Send size={17} />}
               </button>
             </div>
           </div>
@@ -1114,11 +1218,15 @@ const ReplyPreviewBar: React.FC<{
 const ChatBubbleRow: React.FC<{
   msg: ChatMessage;
   compact?: boolean;
+  isViewerAdmin?: boolean;
   onReply?: (msg: ChatMessage) => void;
+  onMute?: (userId: number, durationMinutes: number, reason: string) => void;
 }> = ({
   msg,
   compact = false,
+  isViewerAdmin = false,
   onReply,
+  onMute,
 }) => {
   const teamColor = parseHexColor(msg.team_color, "#888A94");
   const replyColor = parseHexColor(msg.reply_to?.team_color, "#E10600");
@@ -1228,6 +1336,25 @@ const ChatBubbleRow: React.FC<{
                 {msg.time_wib}
               </span>
             )}
+            {isViewerAdmin && !msg.is_admin && msg.user_id && onMute && (
+              <button
+                type="button"
+                onClick={() => onMute(msg.user_id!, 30, "Spam / pelanggaran Live Chat")}
+                className="tactile"
+                title="Mute 30 menit"
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  background: "rgba(225,6,0,0.16)",
+                  color: "#FF241E",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <VolumeX size={12} />
+              </button>
+            )}
             {onReply && (
               <button
                 type="button"
@@ -1273,15 +1400,31 @@ const ChatBubbleRow: React.FC<{
             </div>
           </div>
         )}
-        <div
-          style={{
-            fontSize: compact ? 12 : 13.5,
-            color: "#F4F4F5",
-            wordBreak: "break-word",
-          }}
-        >
-          {msg.message}
-        </div>
+        {msg.sticker?.url && (
+          <img
+            src={proxyMediaUrl(msg.sticker.url)}
+            alt={msg.sticker.label || "Stiker F1"}
+            style={{
+              width: compact ? 74 : 96,
+              height: compact ? 74 : 96,
+              objectFit: "cover",
+              borderRadius: 10,
+              border: "1px solid rgba(255,255,255,0.1)",
+              margin: "2px 0",
+            }}
+          />
+        )}
+        {msg.message && (
+          <div
+            style={{
+              fontSize: compact ? 12 : 13.5,
+              color: "#F4F4F5",
+              wordBreak: "break-word",
+            }}
+          >
+            {msg.message}
+          </div>
+        )}
       </div>
     </div>
   );

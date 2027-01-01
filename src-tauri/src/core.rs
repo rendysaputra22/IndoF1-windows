@@ -548,14 +548,27 @@ impl IndoF1Core {
         self.get_json(path, if force_refresh { 0 } else { 30 })
     }
 
-    pub fn viewer_heartbeat(&self, mode: &str, vid: &str) -> Result<RawApiResponse, CoreError> {
+    pub fn viewer_heartbeat(
+        &self,
+        mode: &str,
+        vid: &str,
+        stream_key: &str,
+    ) -> Result<RawApiResponse, CoreError> {
         self.ensure_csrf()?;
-        self.post_json("/api/viewers/heartbeat", &json!({ "mode": mode, "vid": vid }))
+        let mut body = json!({ "mode": mode, "vid": vid });
+        if !stream_key.is_empty() {
+            body["stream_key"] = json!(stream_key);
+        }
+        self.post_json("/api/viewers/heartbeat", &body)
     }
 
-    pub fn viewer_leave(&self, vid: &str) -> Result<RawApiResponse, CoreError> {
+    pub fn viewer_leave(&self, vid: &str, stream_key: &str) -> Result<RawApiResponse, CoreError> {
         let _ = self.ensure_csrf();
-        self.post_json("/api/viewers/leave", &json!({ "vid": vid }))
+        let mut body = json!({ "vid": vid });
+        if !stream_key.is_empty() {
+            body["stream_key"] = json!(stream_key);
+        }
+        self.post_json("/api/viewers/leave", &body)
     }
 
     pub fn get_years(&self) -> Result<RawApiResponse, CoreError> {
@@ -736,19 +749,98 @@ impl IndoF1Core {
         self.get_json(&path, 0)
     }
 
+    pub fn get_chat_stickers(&self) -> Result<RawApiResponse, CoreError> {
+        self.get_json("/api/chat/stickers", 120)
+    }
+
     pub fn send_chat(
         &self,
         channel: &str,
         message: &str,
         mode: &str,
         reply_to_id: i64,
+        sticker_id: &str,
     ) -> Result<RawApiResponse, CoreError> {
         self.ensure_csrf()?;
         let mut body = json!({ "channel": channel, "message": message, "mode": mode });
         if reply_to_id > 0 {
             body["reply_to_id"] = json!(reply_to_id);
         }
+        if !sticker_id.is_empty() {
+            body["sticker_id"] = json!(sticker_id);
+        }
         self.post_json("/api/chat", &body)
+    }
+
+    pub fn admin_mute_user(
+        &self,
+        user_id: i64,
+        duration_minutes: i64,
+        reason: &str,
+    ) -> Result<RawApiResponse, CoreError> {
+        self.ensure_csrf()?;
+        let path = format!("/api/admin/users/{user_id}/mute");
+        self.post_json(
+            &path,
+            &json!({ "duration_minutes": duration_minutes, "reason": reason }),
+        )
+    }
+
+    pub fn get_imsa_status(&self) -> Result<RawApiResponse, CoreError> {
+        self.get_json("/api/imsa/status", 0)
+    }
+
+    pub fn admin_set_imsa_source(&self, youtube_url: &str) -> Result<RawApiResponse, CoreError> {
+        self.ensure_csrf()?;
+        let url = format!("{}/api/admin/imsa/source", self.base_url);
+        let csrf = self.current_csrf();
+        let resp = self
+            .client
+            .post(&url)
+            .timeout(Duration::from_secs(45))
+            .header(ORIGIN, &self.base_url)
+            .header(REFERER, format!("{}/", self.base_url))
+            .header("X-CSRF-Token", csrf)
+            .json(&json!({ "youtubeUrl": youtube_url }))
+            .send()
+            .map_err(|e| CoreError::Network { msg: e.to_string() })?;
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .map_err(|e| CoreError::Network { msg: e.to_string() })?;
+        if (200..300).contains(&status) {
+            return Ok(RawApiResponse { status, body_json: body, from_cache: false });
+        }
+        Err(CoreError::Api {
+            status,
+            msg: extract_error_message(&body, status),
+        })
+    }
+
+    pub fn admin_stop_imsa_source(&self) -> Result<RawApiResponse, CoreError> {
+        self.ensure_csrf()?;
+        let url = format!("{}/api/admin/imsa/source", self.base_url);
+        let csrf = self.current_csrf();
+        let resp = self
+            .client
+            .delete(&url)
+            .timeout(Duration::from_secs(20))
+            .header(ORIGIN, &self.base_url)
+            .header(REFERER, format!("{}/", self.base_url))
+            .header("X-CSRF-Token", csrf)
+            .send()
+            .map_err(|e| CoreError::Network { msg: e.to_string() })?;
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .map_err(|e| CoreError::Network { msg: e.to_string() })?;
+        if (200..300).contains(&status) {
+            return Ok(RawApiResponse { status, body_json: body, from_cache: false });
+        }
+        Err(CoreError::Api {
+            status,
+            msg: extract_error_message(&body, status),
+        })
     }
 
     pub fn search_users(&self, query: &str) -> Result<RawApiResponse, CoreError> {

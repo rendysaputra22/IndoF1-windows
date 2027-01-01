@@ -4,6 +4,7 @@ import {
   AdminActivityItem,
   AdminStatsResponse,
   Announcement,
+  ImsaStatusResponse,
   UserProfile,
 } from "../lib/types";
 import {
@@ -20,9 +21,14 @@ interface AdminScreenProps {
   adminActivity: AdminActivityItem[];
   adminLoading: boolean;
   announcement: Announcement | null;
+  imsaStatus?: ImsaStatusResponse | null;
+  imsaAdminBusy?: boolean;
   onBack: () => void;
   onRefresh: (query: string) => void;
   onToggleBan: (userId: number, banned: boolean) => void;
+  onMuteUser?: (userId: number, durationMinutes: number, reason: string) => void;
+  onActivateImsaStream?: (youtubeUrl: string) => void;
+  onStopImsaStream?: () => void;
   onSaveAnnouncement: (
     enabled: boolean,
     tone: string,
@@ -40,13 +46,19 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   adminActivity,
   adminLoading,
   announcement,
+  imsaStatus,
+  imsaAdminBusy = false,
   onBack,
   onRefresh,
   onToggleBan,
+  onMuteUser,
+  onActivateImsaStream,
+  onStopImsaStream,
   onSaveAnnouncement,
 }) => {
   const [tab, setTab] = useState(0);
   const [searchUser, setSearchUser] = useState("");
+  const [imsaUrlDraft, setImsaUrlDraft] = useState(imsaStatus?.youtube_url || "");
   const [annEnabled, setAnnEnabled] = useState(announcement?.enabled ?? false);
   const [annBadge, setAnnBadge] = useState(announcement?.badge || "PENGUMUMAN");
   const [annTitle, setAnnTitle] = useState(announcement?.title || "");
@@ -68,7 +80,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       </div>
 
       <GlassSegmentTabBar
-        tabs={["Ringkasan", "Users", "Aktivitas", "Pengumuman"]}
+        tabs={["Ringkasan", "Users", "Aktivitas", "Pengumuman", "IMSA"]}
         selectedIndex={tab}
         onSelect={setTab}
       />
@@ -117,10 +129,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                   </div>
                 </div>
                 {!u.is_admin && (
-                  <GlassSecondaryButton
-                    text={u.is_banned ? "Unban" : "Ban"}
-                    onClick={() => onToggleBan(u.id, !u.is_banned)}
-                  />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {onMuteUser && (
+                      <GlassSecondaryButton
+                        text={u.is_chat_muted ? "Unmute" : "Mute 30m"}
+                        onClick={() =>
+                          onMuteUser(
+                            u.id,
+                            u.is_chat_muted ? 0 : 30,
+                            u.is_chat_muted ? "" : "Spam / pelanggaran Live Chat"
+                          )
+                        }
+                      />
+                    )}
+                    <GlassSecondaryButton
+                      text={u.is_banned ? "Unban" : "Ban"}
+                      onClick={() => onToggleBan(u.id, !u.is_banned)}
+                    />
+                  </div>
                 )}
               </div>
             </SolidTelemetryCard>
@@ -199,6 +225,38 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               fullWidth
               onClick={() => onSaveAnnouncement(annEnabled, annTone, annBadge, annTitle, annMessage)}
             />
+          </div>
+        </SolidTelemetryCard>
+      )}
+
+      {tab === 4 && (
+        <SolidTelemetryCard padding={14}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="font-mono-tech" style={{ fontSize: 11, fontWeight: 700, color: imsaStatus?.online ? "#22C55E" : "#C8AC78" }}>
+              IMSA YOUTUBE LIVE STREAM RELAY · {imsaStatus?.online ? "ONLINE" : "OFFLINE"}
+            </div>
+            <div style={{ fontSize: 12.5, color: "#A4A6B0" }}>
+              Masukkan URL YouTube Live IMSA. Backend akan mengekstrak manifest via yt-dlp (~2-5 detik) dan menyiarkannya ke /api/imsa/live.m3u8.
+            </div>
+            <input
+              className="indof1-input"
+              value={imsaUrlDraft}
+              onChange={(e) => setImsaUrlDraft(e.target.value)}
+              placeholder="https://www.youtube.com/watch?v=..."
+            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <PrimaryActionButton
+                text={imsaAdminBusy ? "Memproses..." : "Aktifkan Stream"}
+                disabled={imsaAdminBusy || !imsaUrlDraft.trim()}
+                onClick={() => onActivateImsaStream?.(imsaUrlDraft)}
+                style={{ flex: 1 }}
+              />
+              <GlassSecondaryButton
+                text="Matikan Stream"
+                disabled={imsaAdminBusy}
+                onClick={() => onStopImsaStream?.()}
+              />
+            </div>
           </div>
         </SolidTelemetryCard>
       )}

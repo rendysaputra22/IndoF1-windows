@@ -12,7 +12,6 @@ import {
   X,
 } from "lucide-react";
 import { apiCall, proxyMediaUrl, resolveUrl } from "../lib/api";
-import { VipNobarPanel } from "../components/VipNobarPanel";
 import {
   ActiveMotoGpReplayTarget,
   ChatMessage,
@@ -51,7 +50,7 @@ import {
   StateFeedbackBox,
 } from "../components/LiquidGlass";
 
-type MotoGpTabKey = "CHAT" | "REPLAYS" | "TIMING" | "STANDINGS" | "CALENDAR" | "RESULTS" | "PREDICTIONS" | "HISTORY" | "NOBAR";
+type MotoGpTabKey = "CHAT" | "REPLAYS" | "TIMING" | "STANDINGS" | "CALENDAR" | "RESULTS" | "PREDICTIONS" | "HISTORY";
 
 interface MotoGpScreenProps {
   user: UserProfile | null;
@@ -839,7 +838,6 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             ["RESULTS", "Results"],
             ["PREDICTIONS", "Prediksi"],
             ["HISTORY", "Sejarah 1949+"],
-            ["NOBAR", "Nobar VIP"],
           ] as [MotoGpTabKey, string][]
         ).map(([k, label]) => {
           const sel = activeTab === k;
@@ -1232,16 +1230,6 @@ export const MotoGpScreen: React.FC<MotoGpScreenProps> = ({
             </>
           )}
         </div>
-      )}
-
-      {activeTab === "NOBAR" && (
-        <VipNobarPanel
-          user={user}
-          sport="motogp"
-          currentPositionSec={playbackPos}
-          onRequireLogin={onRequireLogin}
-          onToast={(m) => onToast?.(m)}
-        />
       )}
     </div>
   );

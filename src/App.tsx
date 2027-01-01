@@ -55,8 +55,11 @@ import {
   AuthProvidersResponse,
   AutoBroadcastResponse,
   ChatMessage,
+  ChatStickerPack,
+  ChatStickersResponse,
   DmMessage,
   FriendsSummaryResponse,
+  ImsaStatusResponse,
   LeaderboardResponse,
   LiveStreamChoice,
   MotoGpAutoResponse,
@@ -97,6 +100,8 @@ import { ProfileSocialSheetContent } from "./screens/ProfileSocialScreen";
 import { DonateScreen } from "./screens/DonateScreen";
 import { DeveloperInfoScreen } from "./screens/DeveloperInfoScreen";
 import { MotoGpScreen } from "./screens/MotoGpScreen";
+import { ImsaScreen } from "./screens/ImsaScreen";
+import { NobarScreen } from "./screens/NobarScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { PremiumScreen } from "./screens/PremiumScreen";
 import { OfflineScreen } from "./screens/OfflineScreen";
@@ -118,6 +123,8 @@ export const App: React.FC = () => {
   const [showDonateScreen, setShowDonateScreen] = useState(false);
   const [showDeveloperScreen, setShowDeveloperScreen] = useState(false);
   const [showMotoGpScreen, setShowMotoGpScreen] = useState(false);
+  const [showImsaScreen, setShowImsaScreen] = useState(false);
+  const [showNobarScreen, setShowNobarScreen] = useState(false);
   const [showAdminScreen, setShowAdminScreen] = useState(false);
   const [showPremiumScreen, setShowPremiumScreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -140,7 +147,7 @@ export const App: React.FC = () => {
   const latestMotoGpPosRef = useRef(0);
 
   // Desktop Auto-Update state (/api/desktop/version?platform=windows)
-  const [appVersionName, setAppVersionName] = useState("1.2.1");
+  const [appVersionName, setAppVersionName] = useState("1.3.0");
   const [updateState, setUpdateState] = useState<AppUpdateUiState>({ kind: "idle" });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const dismissedUpdateCodeRef = useRef<number>(0);
@@ -200,7 +207,18 @@ export const App: React.FC = () => {
 
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatSending, setChatSending] = useState(false);
+  const [chatStickerPacks, setChatStickerPacks] = useState<ChatStickerPack[]>([]);
+  const [chatCooldownUntilMs, setChatCooldownUntilMs] = useState(0);
+  const [chatCooldownSec, setChatCooldownSec] = useState(0);
   const chatLastIdRef = useRef(0);
+
+  const [motogpViewerCount, setMotogpViewerCount] = useState(0);
+  const [imsaStatus, setImsaStatus] = useState<ImsaStatusResponse | null>(null);
+  const [imsaAdminBusy, setImsaAdminBusy] = useState(false);
+  const [imsaViewerCount, setImsaViewerCount] = useState(0);
+  const [imsaChatMessages, setImsaChatMessages] = useState<ChatMessage[]>([]);
+  const [imsaChatSending, setImsaChatSending] = useState(false);
+  const imsaChatLastIdRef = useRef(0);
 
   const [trackingSession, setTrackingSession] = useState<TrackingSessionResponse | null>(null);
   const [trackingWindow, setTrackingWindow] = useState<TrackingWindowResponse | null>(null);
@@ -764,6 +782,10 @@ export const App: React.FC = () => {
     loadSchedule(false);
     loadLeaderboard();
     loadNews(false);
+    apiCall<ImsaStatusResponse>("get_imsa_status").then(setImsaStatus).catch(() => {});
+    apiCall<ChatStickersResponse>("get_chat_stickers").then((r) => {
+      if (r.packs?.length) setChatStickerPacks(r.packs);
+    }).catch(() => {});
     runCheckForUpdates(false);
   }, [loadAnnouncement, loadAuto, loadFriends, loadLeaderboard, loadNews, loadSchedule, runCheckForUpdates]);
 
@@ -828,7 +850,15 @@ export const App: React.FC = () => {
         liveChoiceRef.current === "F1TV" || autoDataRef.current?.mode === "live"
           ? "live"
           : "replay";
-      apiCall<{ viewers?: number; watch_seconds?: number }>("viewer_heartbeat", { mode })
+      const sk =
+        liveChoiceRef.current === "F1TV"
+          ? "f1_f1tv"
+          : autoDataRef.current?.mode === "live"
+            ? "f1_live"
+            : autoDataRef.current?.replay
+              ? `f1_replay:${autoDataRef.current.replay.year}:${autoDataRef.current.replay.round}:${autoDataRef.current.replay.session}`
+              : "f1_replay";
+      apiCall<{ viewers?: number; watch_seconds?: number }>("viewer_heartbeat", { mode, stream_key: sk })
         .then((resp) => {
           if (cancelled) return;
           if (resp.viewers != null) setViewerCount(resp.viewers);
@@ -1212,12 +1242,17 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSendChat = async (text: string, replyToId?: number) => {
+  const handleSendChat = async (text: string, replyToId?: number, stickerId?: string) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean && !stickerId) return;
     if (!user) {
       showToast("Masuk terlebih dahulu untuk mengirim pesan.");
       setShowAuthSheet(true);
+      return;
+    }
+    if (!user.is_admin && Date.now() < chatCooldownUntilMs) {
+      const rem = Math.max(1, Math.ceil((chatCooldownUntilMs - Date.now()) / 1000));
+      showToast(`Tunggu ${rem} detik sebelum mengirim pesan berikutnya.`);
       return;
     }
     setChatSending(true);
@@ -1228,7 +1263,9 @@ export const App: React.FC = () => {
         message: clean,
         mode,
         reply_to_id: replyToId || 0,
+        sticker_id: stickerId || "",
       });
+      if (!user.is_admin) setChatCooldownUntilMs(Date.now() + 5000);
       if (res.item) {
         setChatMessages((cur) => {
           if (cur.some((m) => m.id === res.item!.id)) return cur;
@@ -1243,6 +1280,128 @@ export const App: React.FC = () => {
       setChatSending(false);
     }
   };
+
+  const handleAdminMuteUser = useCallback(
+    async (userId: number, durationMinutes: number, reason: string) => {
+      if (!userRef.current?.is_admin) return;
+      try {
+        const res = await apiCall<{ user?: UserProfile }>("admin_mute_user", {
+          user_id: userId,
+          duration_minutes: durationMinutes,
+          reason,
+        });
+        if (res.user) {
+          setAdminUsers((cur) => cur.map((u) => (u.id === res.user!.id ? res.user! : u)));
+        }
+        showToast(durationMinutes === 0 ? "Mute Live Chat dibuka." : `Pengguna di-mute ${durationMinutes < 0 ? "permanen" : `${durationMinutes} menit`}.`);
+      } catch (err: any) {
+        showToast(String(err || "Gagal mengubah status mute."));
+      }
+    },
+    [showToast]
+  );
+
+  const loadImsaStatus = useCallback(async () => {
+    try {
+      const st = await apiCall<ImsaStatusResponse>("get_imsa_status");
+      setImsaStatus(st);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSendImsaChat = useCallback(
+    async (text: string, replyToId?: number) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (!userRef.current) {
+        showToast("Masuk terlebih dahulu untuk mengirim pesan.");
+        setShowAuthSheet(true);
+        return;
+      }
+      setImsaChatSending(true);
+      try {
+        const res = await apiCall<{ item?: ChatMessage }>("send_chat", {
+          channel: "imsa",
+          message: clean,
+          mode: "live",
+          reply_to_id: replyToId || 0,
+        });
+        if (!userRef.current.is_admin) setChatCooldownUntilMs(Date.now() + 5000);
+        if (res.item) {
+          setImsaChatMessages((cur) =>
+            cur.some((m) => m.id === res.item!.id) ? cur : [...cur, res.item!].slice(-120)
+          );
+          imsaChatLastIdRef.current = Math.max(imsaChatLastIdRef.current, res.item.id);
+        }
+      } catch (err: any) {
+        showToast(String(err || "Gagal mengirim pesan IMSA."));
+      } finally {
+        setImsaChatSending(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Cooldown 1-second tick for 5-second slow mode
+  useEffect(() => {
+    if (chatCooldownUntilMs <= Date.now()) {
+      setChatCooldownSec(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.ceil((chatCooldownUntilMs - Date.now()) / 1000);
+      setChatCooldownSec(rem > 0 ? rem : 0);
+    };
+    tick();
+    const id = window.setInterval(tick, 400);
+    return () => window.clearInterval(id);
+  }, [chatCooldownUntilMs]);
+
+  // IMSA screen pollers (status + chat + separate viewer count)
+  useEffect(() => {
+    if (!showImsaScreen) return;
+    let alive = true;
+    loadImsaStatus();
+    const pollChat = async (initial: boolean) => {
+      try {
+        const res = await apiCall<{ messages?: ChatMessage[] }>("get_chat", {
+          channel: "imsa",
+          after_id: initial ? 0 : imsaChatLastIdRef.current,
+        });
+        if (!alive) return;
+        const msgs = res.messages || [];
+        if (initial) {
+          setImsaChatMessages(msgs);
+          if (msgs.length) imsaChatLastIdRef.current = msgs[msgs.length - 1].id;
+        } else if (msgs.length) {
+          setImsaChatMessages((cur) => {
+            const ids = new Set(cur.map((m) => m.id));
+            return [...cur, ...msgs.filter((m) => !ids.has(m.id))].slice(-120);
+          });
+          imsaChatLastIdRef.current = Math.max(imsaChatLastIdRef.current, msgs[msgs.length - 1].id);
+        }
+      } catch {}
+    };
+    const sendHb = async () => {
+      try {
+        const r = await apiCall<{ viewers?: number }>("viewer_heartbeat", { mode: "live", stream_key: "imsa_live" });
+        if (alive && typeof r.viewers === "number") setImsaViewerCount(r.viewers);
+      } catch {}
+    };
+    pollChat(true);
+    sendHb();
+    const tSt = window.setInterval(loadImsaStatus, 15000);
+    const tChat = window.setInterval(() => pollChat(false), 3500);
+    const tHb = window.setInterval(sendHb, 20000);
+    return () => {
+      alive = false;
+      window.clearInterval(tSt);
+      window.clearInterval(tChat);
+      window.clearInterval(tHb);
+      apiCall("viewer_leave", { stream_key: "imsa_live" }).catch(() => {});
+    };
+  }, [showImsaScreen, loadImsaStatus]);
 
   const handleTranscribeRadio = async (item: TeamRadioItem) => {
     if (!user) {
@@ -1368,13 +1527,16 @@ export const App: React.FC = () => {
     }
     try {
       const auto = motogpAutoRef.current;
-      const mode = auto?.is_race_day && auto?.live_tv?.online ? "live" : "replay";
+      const isRaceDayLive = Boolean(auto?.is_race_day && auto?.live_tv?.online);
+      const mode = isRaceDayLive ? "live" : "replay";
       const dur = auto?.replay?.duration_seconds || 0;
       const offset = latestMotoGpPosRef.current > 1 ? latestMotoGpPosRef.current : (auto?.simulcast?.position_seconds || 0);
       const res = await apiCall<MotoGpLiveTimingResponse>("get_motogp_live_timing", {
         mode,
         offset,
         duration: dur,
+        replay_name: isRaceDayLive ? "" : (auto?.replay?.name || ""),
+        replay_year: isRaceDayLive ? 0 : (auto?.replay?.year || 0),
       });
       setMotogpLiveTiming(res);
       setMotogpLiveTimingError(null);
@@ -1541,8 +1703,17 @@ export const App: React.FC = () => {
     };
     const sendHeartbeat = async () => {
       try {
-        const res = await apiCall<{ viewers?: number }>("viewer_heartbeat", { mode: "live" });
-        if (alive && typeof res.viewers === "number") setViewerCount(res.viewers);
+        const auto = motogpAutoRef.current;
+        const rep = auto?.replay;
+        const sk =
+          motogpStreamChoice === "REPLAY" && rep
+            ? `motogp_replay:${rep.year}:${rep.round}:${rep.session}`
+            : "motogp_live";
+        const res = await apiCall<{ viewers?: number }>("viewer_heartbeat", {
+          mode: sk === "motogp_live" ? "live" : "replay",
+          stream_key: sk,
+        });
+        if (alive && typeof res.viewers === "number") setMotogpViewerCount(res.viewers);
       } catch {}
     };
     pollChat(true);
@@ -1561,7 +1732,7 @@ export const App: React.FC = () => {
   const headerSignal = deriveBroadcastSignal(autoData);
   const isLiveHeader = headerSignal === "LIVE";
   const overlayOpen =
-    showDonateScreen || showDeveloperScreen || showMotoGpScreen || showAdminScreen || showPremiumScreen;
+    showDonateScreen || showDeveloperScreen || showMotoGpScreen || showImsaScreen || showNobarScreen || showAdminScreen || showPremiumScreen;
 
   const splashStatusText = !isOnline
     ? "Tidak ada koneksi internet"
@@ -1573,11 +1744,51 @@ export const App: React.FC = () => {
 
   // Dedicated Fullscreen or Mini-Overlay video shell
   if (isFullscreen || isMiniOverlay) {
+    if (showImsaScreen) {
+      return (
+        <ImsaScreen
+          user={user}
+          imsaStatus={imsaStatus}
+          viewerCount={imsaViewerCount}
+          chatMessages={imsaChatMessages}
+          chatSending={imsaChatSending}
+          cooldownSec={chatCooldownSec}
+          isFullscreen={isFullscreen}
+          isMiniOverlay={isMiniOverlay}
+          onBack={() => setShowImsaScreen(false)}
+          onToggleFullscreen={toggleFullscreen}
+          onRequestMiniOverlay={requestMiniOverlay}
+          onExitMiniOverlay={exitMiniOverlay}
+          onRefresh={loadImsaStatus}
+          onSendChat={handleSendImsaChat}
+          onMuteUser={handleAdminMuteUser}
+          onRequireLogin={() => setShowAuthSheet(true)}
+        />
+      );
+    }
+    if (showNobarScreen) {
+      return (
+        <NobarScreen
+          user={user}
+          replays={replays}
+          motogpReplays={motogpReplays}
+          imsaStatus={imsaStatus}
+          isFullscreen={isFullscreen}
+          isMiniOverlay={isMiniOverlay}
+          onBack={() => setShowNobarScreen(false)}
+          onToggleFullscreen={toggleFullscreen}
+          onRequestMiniOverlay={requestMiniOverlay}
+          onExitMiniOverlay={exitMiniOverlay}
+          onRequireLogin={() => setShowAuthSheet(true)}
+          onToast={showToast}
+        />
+      );
+    }
     if (showMotoGpScreen) {
       return (
         <MotoGpScreen
           user={user}
-          viewerCount={viewerCount}
+          viewerCount={motogpViewerCount}
           motogpAuto={motogpAuto}
           motogpAutoLoading={motogpAutoLoading}
           motogpStatus={motogpStatus}
@@ -1706,6 +1917,8 @@ export const App: React.FC = () => {
   }
 
   const currentSectionMeta = useMemo(() => {
+    if (showImsaScreen) return { code: "IMSA", title: "IMSA WeatherTech SportsCar", canBack: true };
+    if (showNobarScreen) return { code: "NOBAR", title: "Ruang Nobar Privat", canBack: true };
     if (showMotoGpScreen) return { code: "MOTOGP", title: "MotoGP Stream & Telemetry", canBack: true };
     if (showDeveloperScreen) return { code: "DEVELOPER", title: "Informasi Developer", canBack: true };
     if (showDonateScreen) return { code: "SUPPORT", title: "Dukung Server INDOF1", canBack: true };
@@ -1731,6 +1944,8 @@ export const App: React.FC = () => {
         return { code: "CALENDAR", title: "Kalender Balapan WIB", canBack: false };
     }
   }, [
+    showImsaScreen,
+    showNobarScreen,
     showMotoGpScreen,
     showDeveloperScreen,
     showDonateScreen,
@@ -1743,7 +1958,9 @@ export const App: React.FC = () => {
   ]);
 
   const handleTopRefresh = () => {
-    if (showMotoGpScreen) {
+    if (showImsaScreen) {
+      loadImsaStatus();
+    } else if (showMotoGpScreen) {
       loadMotoGpAuto(true);
       loadMotoGpLiveTiming(false);
     } else if (showAdminScreen) {
@@ -1770,7 +1987,9 @@ export const App: React.FC = () => {
     if (activeMotogpReplayTarget) {
       setActiveMotogpReplayTarget(null);
       setActiveMotogpReplayDetail(null);
-    } else if (showMotoGpScreen) setShowMotoGpScreen(false);
+    } else if (showImsaScreen) setShowImsaScreen(false);
+    else if (showNobarScreen) setShowNobarScreen(false);
+    else if (showMotoGpScreen) setShowMotoGpScreen(false);
     else if (showDeveloperScreen) setShowDeveloperScreen(false);
     else if (showDonateScreen) setShowDonateScreen(false);
     else if (showAdminScreen) setShowAdminScreen(false);
@@ -1818,6 +2037,8 @@ export const App: React.FC = () => {
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           onSelectTab={(tab) => {
             setShowMotoGpScreen(false);
+            setShowImsaScreen(false);
+            setShowNobarScreen(false);
             setShowDeveloperScreen(false);
             navigateToTab(tab);
           }}
@@ -2199,6 +2420,8 @@ export const App: React.FC = () => {
               adminActivity={adminActivity}
               adminLoading={adminLoading}
               announcement={announcement}
+              imsaStatus={imsaStatus}
+              imsaAdminBusy={imsaAdminBusy}
               onBack={() => setShowAdminScreen(false)}
               onRefresh={(q) => loadAdminDashboard(q)}
               onToggleBan={async (id, banned) => {
@@ -2208,6 +2431,33 @@ export const App: React.FC = () => {
                   loadAdminDashboard();
                 } catch (err: any) {
                   showToast(String(err || "Gagal memperbarui status ban."));
+                }
+              }}
+              onMuteUser={handleAdminMuteUser}
+              onActivateImsaStream={async (ytUrl) => {
+                setImsaAdminBusy(true);
+                try {
+                  const res = await apiCall<{ status?: ImsaStatusResponse }>("admin_set_imsa_source", { youtube_url: ytUrl });
+                  if (res.status) setImsaStatus(res.status);
+                  else loadImsaStatus();
+                  showToast("Stream IMSA YouTube Live berhasil diaktifkan.");
+                } catch (err: any) {
+                  showToast(String(err || "Gagal mengaktifkan stream IMSA."));
+                } finally {
+                  setImsaAdminBusy(false);
+                }
+              }}
+              onStopImsaStream={async () => {
+                setImsaAdminBusy(true);
+                try {
+                  const res = await apiCall<{ status?: ImsaStatusResponse }>("admin_stop_imsa_source");
+                  if (res.status) setImsaStatus(res.status);
+                  else loadImsaStatus();
+                  showToast("Stream IMSA dimatikan.");
+                } catch (err: any) {
+                  showToast(String(err || "Gagal mematikan stream IMSA."));
+                } finally {
+                  setImsaAdminBusy(false);
                 }
               }}
               onSaveAnnouncement={async (enabled, tone, badge, title, message) => {
@@ -2235,10 +2485,44 @@ export const App: React.FC = () => {
                 }
               }}
             />
+          ) : showImsaScreen ? (
+            <ImsaScreen
+              user={user}
+              imsaStatus={imsaStatus}
+              viewerCount={imsaViewerCount}
+              chatMessages={imsaChatMessages}
+              chatSending={imsaChatSending}
+              cooldownSec={chatCooldownSec}
+              isFullscreen={false}
+              isMiniOverlay={false}
+              onBack={() => setShowImsaScreen(false)}
+              onToggleFullscreen={toggleFullscreen}
+              onRequestMiniOverlay={requestMiniOverlay}
+              onExitMiniOverlay={exitMiniOverlay}
+              onRefresh={loadImsaStatus}
+              onSendChat={handleSendImsaChat}
+              onMuteUser={handleAdminMuteUser}
+              onRequireLogin={() => setShowAuthSheet(true)}
+            />
+          ) : showNobarScreen ? (
+            <NobarScreen
+              user={user}
+              replays={replays}
+              motogpReplays={motogpReplays}
+              imsaStatus={imsaStatus}
+              isFullscreen={false}
+              isMiniOverlay={false}
+              onBack={() => setShowNobarScreen(false)}
+              onToggleFullscreen={toggleFullscreen}
+              onRequestMiniOverlay={requestMiniOverlay}
+              onExitMiniOverlay={exitMiniOverlay}
+              onRequireLogin={() => setShowAuthSheet(true)}
+              onToast={showToast}
+            />
           ) : showMotoGpScreen ? (
             <MotoGpScreen
               user={user}
-              viewerCount={viewerCount}
+              viewerCount={motogpViewerCount}
               motogpAuto={motogpAuto}
               motogpAutoLoading={motogpAutoLoading}
               motogpStatus={motogpStatus}
@@ -2319,6 +2603,7 @@ export const App: React.FC = () => {
               announcementDismissed={announcementDismissed}
               autoData={autoData}
               motogpStatus={motogpStatus}
+              imsaStatus={imsaStatus}
               schedule={schedule}
               viewerCount={viewerCount}
               statsYear={statsYear}
@@ -2332,6 +2617,18 @@ export const App: React.FC = () => {
               articleTranslated={articleTranslated}
               onWatchLive={() => navigateToTab("LIVE")}
               onOpenMotoGp={openMotoGpScreen}
+              onOpenImsa={() => {
+                setShowImsaScreen(true);
+                setShowMotoGpScreen(false);
+                setShowNobarScreen(false);
+              }}
+              onOpenNobar={() => {
+                setShowNobarScreen(true);
+                setShowMotoGpScreen(false);
+                setShowImsaScreen(false);
+                if (replays.length === 0) loadReplayCatalog(selectedReplayYear);
+                if (motogpReplays.length === 0) loadMotoGpReplays(selectedMotogpReplayYear);
+              }}
               onOpenTab={navigateToTab}
               onOpenDonate={() => setShowDonateScreen(true)}
               onOpenDeveloper={() => setShowDeveloperScreen(true)}
@@ -2355,6 +2652,8 @@ export const App: React.FC = () => {
               viewerCount={viewerCount}
               chatMessages={chatMessages}
               chatSending={chatSending}
+              chatStickerPacks={chatStickerPacks}
+              chatCooldownSec={chatCooldownSec}
               trackingSession={trackingSession}
               trackingWindow={trackingWindow}
               trackingLoading={trackingLoading}
@@ -2373,6 +2672,7 @@ export const App: React.FC = () => {
               }}
               onRefreshBroadcast={() => loadAuto(true)}
               onSendChat={handleSendChat}
+              onMuteUser={handleAdminMuteUser}
               onRequireLogin={() => setShowAuthSheet(true)}
               onOpenReplays={() => navigateToTab("REPLAYS")}
               onPlaybackPosition={(sec) => {
