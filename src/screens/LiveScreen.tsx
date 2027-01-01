@@ -1040,23 +1040,6 @@ export const LiveScreen: React.FC<LiveScreenProps> = ({
             />
           </div>
         )}
-
-        {subTab === 3 && (
-          <div className="scroll-area" style={{ maxHeight: "calc(100vh - 190px)", paddingRight: 2 }}>
-            <VipNobarPanel
-              user={user}
-              sport="f1"
-              currentPositionSec={effectiveTrackPosSec}
-              onSyncSeek={(sec) => {
-                if (videoElRef.current && Number.isFinite(sec)) {
-                  videoElRef.current.currentTime = sec;
-                }
-              }}
-              onRequireLogin={onRequireLogin}
-              onToast={onToast}
-            />
-          </div>
-        )}
       </div>
 
       {/* Driver Onboard Cam Coming Soon Modal */}

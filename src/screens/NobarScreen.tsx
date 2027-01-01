@@ -275,29 +275,31 @@ export const NobarScreen: React.FC<NobarScreenProps> = ({
               />
               <PrimaryActionButton
                 text={busy ? "Membuat..." : "Buat & Masuk Room"}
-                disabled={busy}
+                enabled={!busy}
                 fullWidth
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const res = await apiCall<{ room?: NobarRoomState }>("nobar_create", {
-                      title: roomTitle.trim() || `Nobar ${user.username}`,
-                      sport: "f1",
-                      stream_mode: "f1tv",
-                      media_url: "/api/f1tv/live.m3u8",
-                      media_title: "F1 TV Live Stream",
-                      position_sec: 0,
-                    });
-                    if (res.room) {
-                      setRoom(res.room);
-                      setMessages(res.room.messages || []);
-                      onToast(`Room ${res.room.code} dibuat!`);
+                onClick={() => {
+                  void (async () => {
+                    setBusy(true);
+                    try {
+                      const res = await apiCall<{ room?: NobarRoomState }>("nobar_create", {
+                        title: roomTitle.trim() || `Nobar ${user.username}`,
+                        sport: "f1",
+                        stream_mode: "f1tv",
+                        media_url: "/api/f1tv/live.m3u8",
+                        media_title: "F1 TV Live Stream",
+                        position_sec: 0,
+                      });
+                      if (res.room) {
+                        setRoom(res.room);
+                        setMessages(res.room.messages || []);
+                        onToast(`Room ${res.room.code} dibuat!`);
+                      }
+                    } catch (err: any) {
+                      onToast(String(err || "Gagal membuat room Nobar."));
+                    } finally {
+                      setBusy(false);
                     }
-                  } catch (err: any) {
-                    onToast(String(err || "Gagal membuat room Nobar."));
-                  } finally {
-                    setBusy(false);
-                  }
+                  })();
                 }}
               />
             </div>
@@ -316,22 +318,24 @@ export const NobarScreen: React.FC<NobarScreenProps> = ({
               />
               <PrimaryActionButton
                 text="Gabung Room"
-                disabled={busy || joinCode.trim().length < 4}
+                enabled={!busy && joinCode.trim().length >= 4}
                 fullWidth
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const res = await apiCall<{ room?: NobarRoomState }>("nobar_join", { code: joinCode.trim() });
-                    if (res.room) {
-                      setRoom(res.room);
-                      setMessages(res.room.messages || []);
-                      onToast(`Berhasil gabung room ${res.room.code}!`);
+                onClick={() => {
+                  void (async () => {
+                    setBusy(true);
+                    try {
+                      const res = await apiCall<{ room?: NobarRoomState }>("nobar_join", { code: joinCode.trim() });
+                      if (res.room) {
+                        setRoom(res.room);
+                        setMessages(res.room.messages || []);
+                        onToast(`Berhasil gabung room ${res.room.code}!`);
+                      }
+                    } catch (err: any) {
+                      onToast(String(err || "Kode room tidak ditemukan."));
+                    } finally {
+                      setBusy(false);
                     }
-                  } catch (err: any) {
-                    onToast(String(err || "Kode room tidak ditemukan."));
-                  } finally {
-                    setBusy(false);
-                  }
+                  })();
                 }}
               />
             </div>

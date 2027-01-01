@@ -247,14 +247,18 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             <div style={{ display: "flex", gap: 8 }}>
               <PrimaryActionButton
                 text={imsaAdminBusy ? "Memproses..." : "Aktifkan Stream"}
-                disabled={imsaAdminBusy || !imsaUrlDraft.trim()}
-                onClick={() => onActivateImsaStream?.(imsaUrlDraft)}
+                enabled={!imsaAdminBusy && !!imsaUrlDraft.trim()}
+                onClick={() => {
+                  onActivateImsaStream?.(imsaUrlDraft);
+                }}
                 style={{ flex: 1 }}
               />
               <GlassSecondaryButton
                 text="Matikan Stream"
-                disabled={imsaAdminBusy}
-                onClick={() => onStopImsaStream?.()}
+                enabled={!imsaAdminBusy}
+                onClick={() => {
+                  onStopImsaStream?.();
+                }}
               />
             </div>
           </div>
